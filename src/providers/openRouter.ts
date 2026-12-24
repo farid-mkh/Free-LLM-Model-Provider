@@ -1,9 +1,15 @@
 import type { ProviderAdapter } from './baseProvider';
 import type { Model } from '../types';
 import { fetchJson, freePrice, streamChat } from './openAICompatible';
+import { ProviderError } from '../types';
 export class OpenRouterAdapter implements ProviderAdapter {
   readonly id = 'openrouter'; readonly label = 'OpenRouter'; readonly requiresKey = true;
   readonly status = 'Free variants require an API key; free requests have account rate limits.';
+  async validateCredential(key: string, signal: AbortSignal): Promise<void> {
+    const result = await fetchJson('https://openrouter.ai/api/v1/key', key, signal);
+    if (!result?.data || typeof result.data !== 'object') throw new ProviderError('protocol', 'OpenRouter did not confirm the API key.');
+    if (result.data.is_management_key === true) throw new ProviderError('auth', 'Use a standard OpenRouter inference key.');
+  }
   async discover(key: string | undefined, signal: AbortSignal): Promise<Model[]> {
     if (!key) return [];
     const result = await fetchJson('https://openrouter.ai/api/v1/models', key, signal);

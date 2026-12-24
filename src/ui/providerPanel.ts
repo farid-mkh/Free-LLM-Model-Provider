@@ -7,6 +7,7 @@ import type { ProviderId } from '../types';
 import type { AutocompletePreferences } from '../services/autocompletePreferences';
 import type { TimeoutPreferences } from '../services/timeoutPreferences';
 import { providerKeyLinks } from './providerKeyLinks';
+import { ProviderError } from '../types';
 
 type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
@@ -95,14 +96,50 @@ export class ProviderPanel implements vscode.Disposable {
     if (message.provider === 'ollama') return;
     if (message.type === 'save') {
       if (typeof message.key !== 'string' || !message.key.trim() || message.key.length > 4096) {
-        await this.panel?.webview.postMessage({ type: 'notice', text: 'Enter a valid API key before saving.' });
+        await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: 'Enter a valid API key before saving.' });
         return;
       }
+      const adapter = this.registry.get(message.provider);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeout.value());
+      let eligible: Awaited<ReturnType<typeof adapter.discover>>;
+      await this.panel?.webview.postMessage({ type: 'loading', scope: 'key' });
+      try {
+        if (adapter.validateCredential) await adapter.validateCredential(message.key.trim(), controller.signal);
+        eligible = await adapter.discover(message.key.trim(), controller.signal);
+      }
+      catch (error) {
+        const detail = controller.signal.aborted ? 'The model check timed out.' : error instanceof ProviderError ? error.message : 'The provider model check failed.';
+        await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key was not saved. ${detail}` });
+        return;
+      } finally { clearTimeout(timer); }
+      if (!eligible.length) {
+        await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key was not saved: no verified free models are available through this provider.` });
+        return;
+      }
+      const previous = await this.credentials.get(message.provider);
       await this.credentials.set(message.provider, message.key.trim());
-      await this.panel?.webview.postMessage({ type: 'notice', text: `${this.registry.get(message.provider).label} key saved in VS Code SecretStorage.` });
+      try {
+        await this.refresh();
+        const added = this.models.list().filter(model => model.provider === message.provider);
+        if (!added.length) {
+          if (previous) await this.credentials.set(message.provider, previous);
+          else await this.credentials.remove(message.provider);
+          await this.refresh();
+          await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key was not saved: no verified free models appeared after refresh. Your previous key was kept.` });
+          return;
+        }
+        await this.panel?.webview.postMessage({ type: 'keySaved', provider: message.provider });
+        await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key saved. ${added.length} verified free model${added.length === 1 ? '' : 's'} available: ${added.map(model => model.name).join(', ')}.` });
+      } catch (error) {
+        if (previous) await this.credentials.set(message.provider, previous);
+        else await this.credentials.remove(message.provider);
+        throw error;
+      }
+      return;
     } else {
       await this.credentials.remove(message.provider);
-      await this.panel?.webview.postMessage({ type: 'notice', text: `${this.registry.get(message.provider).label} key removed.` });
+      await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${this.registry.get(message.provider).label} key removed.` });
     }
     await this.refresh();
   }
@@ -172,6 +209,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     .provider-badge { font-size: .78rem; border-radius: 12px; padding: 3px 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
     .provider-detail { color: var(--vscode-descriptionForeground); font-size: .85rem; margin: 0; }
     .provider-actions button { font-size: .85rem; min-height: 42px; overflow-wrap: anywhere; } .key-editor { border-top: 1px solid var(--vscode-panel-border); padding-top: 18px; }
+    .selected-models { margin-top: 18px; } .selected-models ul { margin: 8px 0 0; padding-left: 20px; columns: 2; column-gap: 24px; } .selected-models li { break-inside: avoid; margin: 3px 0; overflow-wrap: anywhere; }
     .key-editor .row { margin-top: 10px; } details { margin-top: 18px; } summary { cursor: pointer; font-weight: 600; }
     .link-button { background: transparent; color: var(--vscode-textLink-foreground); padding: 5px 0; } .link-button:hover { background: transparent; text-decoration: underline; }
     .secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
@@ -183,6 +221,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     button:hover { background: var(--vscode-button-hoverBackground); } button:disabled { opacity: .55; cursor: wait; }
     #remove-key { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
     #notice { min-height: 1.5em; color: var(--vscode-descriptionForeground); }
+    #key-feedback { margin-top: 10px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
     .priority-list { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
     .priority-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px 8px 14px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; background: var(--vscode-editor-background); cursor: grab; }
     .priority-list li:active { cursor: grabbing; } .priority-list li.dragging { opacity: .5; } .priority-list li.drop-target { border-color: var(--vscode-focusBorder); box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
@@ -220,7 +259,9 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <span id="key-state" class="muted">Checking key…</span><span id="provider-note" class="muted"></span>
       <label for="key">API key</label></div>
       <div id="key-row" class="row"><input id="key" type="password" placeholder="Paste one provider API key" autocomplete="off" spellcheck="false" />
-      <button id="save-key" type="button">Save key</button><button id="remove-key" class="secondary" type="button">Remove key</button></div></div>
+      <button id="save-key" type="button">Check and save key</button><button id="remove-key" class="secondary" type="button">Remove key</button></div>
+      <div id="key-feedback" role="status" aria-live="polite"></div>
+      <div id="selected-models" class="selected-models" aria-live="polite"></div></div>
       <details><summary>Advanced · Request timeout</summary><div class="stack"><label for="request-timeout">Maximum time for provider requests in milliseconds.</label><div class="row"><input id="request-timeout" type="number" min="1000" max="300000" step="1000" value="60000" /><button id="save-timeout" type="button">Save timeout</button></div></div></details>
     </section>
     <section id="panel-order" role="tabpanel" aria-labelledby="tab-order" class="card" hidden>
@@ -247,7 +288,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     byId('refresh').addEventListener('click', () => { busy(true); vscode.postMessage({ type: 'refresh' }); });
     byId('save-key').addEventListener('click', () => {
       const key = keyInput.value.trim(); if (!key) { notice.textContent = 'Enter an API key first.'; keyInput.focus(); return; }
-      keyInput.value = ''; busy(true); vscode.postMessage({ type: 'save', provider: providerSelect.value, key });
+      byId('key-feedback').textContent = 'Checking provider models before saving…'; busy(true); vscode.postMessage({ type: 'save', provider: providerSelect.value, key });
     });
     byId('remove-key').addEventListener('click', () => { keyInput.value = ''; busy(true); vscode.postMessage({ type: 'remove', provider: providerSelect.value }); });
     for (const button of document.querySelectorAll('.choose-provider')) button.addEventListener('click', () => {
@@ -265,9 +306,13 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       byId('key-row').hidden = item.id === 'ollama';
       keyInput.placeholder = item.hasKey ? '******** (saved; type to replace)' : 'Paste one provider API key';
       byId('provider-note').textContent = item.keyGuidance;
+      const models = byId('selected-models'); models.replaceChildren();
+      const heading = document.createElement('strong'); heading.textContent = item.models.length ? item.models.length + ' available model' + (item.models.length === 1 ? '' : 's') + ' from ' + item.label : 'No eligible models from ' + item.label;
+      models.append(heading);
+      if (item.models.length) { const list = document.createElement('ul'); for (const name of item.models) { const row = document.createElement('li'); row.textContent = name; list.append(row); } models.append(list); }
       for (const card of document.querySelectorAll('.provider-card')) card.classList.toggle('selected', card.dataset.provider === item.id);
     }
-    providerSelect.addEventListener('change', () => { keyInput.value = ''; showProvider(); });
+    providerSelect.addEventListener('change', () => { keyInput.value = ''; byId('key-feedback').textContent = ''; showProvider(); });
     function updateAutocomplete() { vscode.postMessage({ type: 'autocomplete', enabled: autocompleteEnabled.checked, modelId: firstModel.value }); }
     firstModel.addEventListener('change', updateAutocomplete);
     autocompleteEnabled.addEventListener('change', updateAutocomplete);
@@ -315,8 +360,9 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     }
     window.addEventListener('message', event => {
       const message = event.data;
-      if (message.type === 'notice') { notice.textContent = message.text; busy(false); return; }
-      if (message.type === 'loading') { byId('summary').textContent = 'Checking live provider catalogs…'; busy(true); return; }
+      if (message.type === 'notice') { notice.textContent = message.text; if (message.scope === 'key') byId('key-feedback').textContent = message.text; busy(false); return; }
+      if (message.type === 'keySaved') { if (providerSelect.value === message.provider) keyInput.value = ''; return; }
+      if (message.type === 'loading') { if (message.scope !== 'key') byId('summary').textContent = 'Checking live provider catalogs…'; busy(true); return; }
       if (message.type !== 'state') return;
       state = message;
       byId('request-timeout').value = String(message.timeoutMs);

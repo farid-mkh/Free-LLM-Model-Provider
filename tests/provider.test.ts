@@ -52,6 +52,16 @@ describe('local Ollama', () => {
   });
 });
 describe('free policy', () => {
+  it('checks OpenRouter key metadata before accepting a new credential', async () => {
+    const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ data: { is_management_key: false } }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await new OpenRouterAdapter().validateCredential('test-key', new AbortController().signal);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://openrouter.ai/api/v1/key');
+  });
+  it('rejects an invalid OpenRouter key', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 401 })));
+    await expect(new OpenRouterAdapter().validateCredential('bad-key', new AbortController().signal)).rejects.toMatchObject({ kind: 'auth' });
+  });
   it('rejects unknown and nonzero prices', () => {
     expect(freePrice(undefined)).toBe(false);
     expect(freePrice({ prompt: '0' })).toBe(false);

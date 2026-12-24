@@ -15,6 +15,7 @@ vi.mock('vscode', () => ({
 import { ProviderPanel } from '../src/ui/providerPanel';
 import { ProviderRegistry } from '../src/providers/providerRegistry';
 import type { Model } from '../src/types';
+import { ProviderError } from '../src/types';
 const models = ['a', 'b', 'c'].map(id => ({ id, provider: 'openrouter', remoteId: id, name: id, maxInputTokens: 100, maxOutputTokens: 10, tools: false, detail: '' })) as Model[];
 it('saves a complete reordered list and makes its top model the autocomplete primary', async () => {
   const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any, preferences as any, timeout as any);
@@ -97,4 +98,56 @@ it('opens only a registered provider key page', async () => {
   receive?.({ type: 'openKeyPage', provider: 'https://evil.example' });
   await (panel as any).queue;
   expect(openExternal).toHaveBeenCalledTimes(1);
+});
+
+function keyPanel(discovered: Model[], refreshed: Model[]) {
+  let saved = 'previous-key';
+  let listed: Model[] = [];
+  const credentials = { get: vi.fn(async () => saved), set: vi.fn(async (_provider: string, key: string) => { saved = key; }), remove: vi.fn(async () => { saved = ''; }) };
+  const adapter = { id: 'openrouter', label: 'OpenRouter', requiresKey: true, status: 'Key required', discover: vi.fn(async () => discovered) };
+  const registry = { adapters: [adapter], get: () => adapter };
+  const modelsProvider = { list: () => listed, refresh: vi.fn(async () => { listed = saved === 'new-key' ? refreshed : []; return { openrouter: listed.length ? '1 verified free models' : 'No eligible free models in live catalog' }; }) };
+  const panel = new ProviderPanel(registry as any, credentials as any, modelsProvider as any, preferences as any, timeout as any);
+  postMessage.mockClear(); panel.show();
+  return { panel, credentials, adapter, modelsProvider, saved: () => saved };
+}
+
+it('does not save a key when the provider exposes no eligible models', async () => {
+  const setup = keyPanel([], []);
+  receive?.({ type: 'save', provider: 'openrouter', key: 'new-key' });
+  await (setup.panel as any).queue;
+  expect(setup.adapter.discover).toHaveBeenCalledWith('new-key', expect.any(AbortSignal));
+  expect(setup.credentials.set).not.toHaveBeenCalled();
+  expect(setup.saved()).toBe('previous-key');
+  expect(postMessage.mock.calls.some(call => call[0].type === 'notice' && call[0].text.includes('was not saved'))).toBe(true);
+});
+
+it('keeps the previous key after an authentication error', async () => {
+  const setup = keyPanel([], []);
+  setup.adapter.discover.mockRejectedValueOnce(new ProviderError('auth', 'Provider rejected the API key.'));
+  receive?.({ type: 'save', provider: 'openrouter', key: 'new-key' });
+  await (setup.panel as any).queue;
+  expect(setup.credentials.set).not.toHaveBeenCalled();
+  expect(setup.saved()).toBe('previous-key');
+  expect(postMessage.mock.calls.some(call => call[0].type === 'notice' && call[0].text.includes('rejected the API key'))).toBe(true);
+});
+
+it('saves a key and reports the exact available model names', async () => {
+  const setup = keyPanel([models[0]], [models[0]]);
+  receive?.({ type: 'save', provider: 'openrouter', key: 'new-key' });
+  await (setup.panel as any).queue;
+  expect(setup.saved()).toBe('new-key');
+  expect(postMessage.mock.calls.some(call => call[0].type === 'keySaved')).toBe(true);
+  expect(postMessage.mock.calls.some(call => call[0].type === 'notice' && call[0].text.includes('available: a.'))).toBe(true);
+  const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
+  expect(state?.providers[0].models).toEqual(['a']);
+});
+
+it('restores the previous key when refresh yields no models after validation', async () => {
+  const setup = keyPanel([models[0]], []);
+  receive?.({ type: 'save', provider: 'openrouter', key: 'new-key' });
+  await (setup.panel as any).queue;
+  expect(setup.saved()).toBe('previous-key');
+  expect(setup.modelsProvider.refresh).toHaveBeenCalledTimes(2);
+  expect(postMessage.mock.calls.some(call => call[0].type === 'keySaved')).toBe(false);
 });

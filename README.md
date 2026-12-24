@@ -4,14 +4,14 @@ Use verified free third-party models and installed local Ollama models in VS Cod
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.16.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.18.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.16.vsix
+   code --install-extension free-llm-model-provider-0.2.18.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
-3. Run **Free LLM: Open Providers**, or click **Free LLM** in the status bar. In **Connect providers**, choose a provider and use its **Get API key** link to open the official key page. Paste its key and select **Save key**. LLM7.io can be refreshed without a key. For local models, choose **Ollama (local)** and use **Install Ollama**; no key is needed. Keys are saved in VS Code SecretStorage. A saved key appears as `********` in the input; the real value is never displayed again.
+3. Run **Free LLM: Open Providers**, or click **Free LLM** in the status bar. In **Connect providers**, choose a provider and use its **Get API key** link to open the official key page. Paste its key and select **Check and save key**. The extension saves a new key only if the provider exposes at least one verified free model; a failed check leaves your previous key intact. OpenRouter keys are also checked against its current-key endpoint. The selected provider's available model names appear below the key field. LLM7.io can be refreshed without a key. For local models, choose **Ollama (local)** and use **Install Ollama**; no key is needed. Keys are saved in VS Code SecretStorage. A saved key appears as `********` in the input; the real value is never displayed again.
 4. Select **Refresh models** in the provider panel. Each provider card shows key and live catalog status. If no models appear, read the status shown on its card.
 5. Open VS Code Chat, select a model from the model picker, and choose a model labeled **Ollama**, **OpenRouter free variant**, or **LLM7.io**. You can use the selected model in Chat or Agent mode when its capabilities allow it. Run **Free LLM: Test Model** for a short inference check before longer work.
 
@@ -21,7 +21,7 @@ An active GitHub Copilot setup and your organization's model policy may affect w
 
 ## Managing providers and keys
 
-- **Free LLM: Open Providers**, **Configure Provider**, **Manage API Keys**, and **Show Provider Status** open the same visual setup panel. Use **Connect providers** to open each provider's official key page, then **Save key** or **Remove key**. Removing an OpenRouter key also removes its models after refresh.
+- **Free LLM: Open Providers**, **Configure Provider**, **Manage API Keys**, and **Show Provider Status** open the same visual setup panel. Use **Connect providers** to open each provider's official key page, then **Check and save key** or **Remove key**. The check lists available models and rejects a new key if no eligible model appears. Removing an OpenRouter key also removes its models after refresh.
 - **Free LLM: Refresh Models** fetches current provider metadata and updates the picker.
 - **Free LLM: Test Model** sends “Reply with OK.” to the selected model and shows the beginning of its response.
 

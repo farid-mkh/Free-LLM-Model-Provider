@@ -1,6 +1,6 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.2.16",
+  "version": "0.2.18",
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p .",
