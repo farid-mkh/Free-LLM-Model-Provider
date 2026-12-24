@@ -6,8 +6,9 @@ import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider
 import type { ProviderId } from '../types';
 import type { AutocompletePreferences } from '../services/autocompletePreferences';
 import type { TimeoutPreferences } from '../services/timeoutPreferences';
+import { providerKeyLinks } from './providerKeyLinks';
 
-type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -32,6 +33,11 @@ export class ProviderPanel implements vscode.Disposable {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'ready') { await this.refresh(); return; }
     if (message.type === 'refresh') { await this.refresh(); return; }
+    if (message.type === 'openKeyPage') {
+      if (typeof message.provider !== 'string' || !this.registry.adapters.some(adapter => adapter.id === message.provider)) return;
+      await vscode.env.openExternal(vscode.Uri.parse(providerKeyLinks[message.provider].url));
+      return;
+    }
     if (message.type === 'timeout') {
       if (!Number.isInteger(message.value) || message.value < 1000 || message.value > 300000) { await this.panel?.webview.postMessage({ type: 'notice', text: 'Timeout must be between 1,000 and 300,000 milliseconds.' }); return; }
       await this.timeout.set(message.value);
@@ -86,6 +92,7 @@ export class ProviderPanel implements vscode.Disposable {
     }
     if (message.type !== 'save' && message.type !== 'remove') return;
     if (typeof message.provider !== 'string' || !this.registry.adapters.some(p => p.id === message.provider)) return;
+    if (message.provider === 'ollama') return;
     if (message.type === 'save') {
       if (typeof message.key !== 'string' || !message.key.trim() || message.key.length > 4096) {
         await this.panel?.webview.postMessage({ type: 'notice', text: 'Enter a valid API key before saving.' });
@@ -115,6 +122,7 @@ export class ProviderPanel implements vscode.Disposable {
       hasKey: !!(await this.credentials.get(adapter.id)),
       status: this.lastStatus[adapter.id] ?? 'Checking provider…',
       note: adapter.status,
+      keyGuidance: providerKeyLinks[adapter.id].guidance,
       models: this.models.list().filter(m => m.provider === adapter.id).map(m => m.name)
     })));
     const config = vscode.workspace.getConfiguration('freeLlm');
@@ -137,18 +145,36 @@ function escapeHtml(text: string): string {
 export function renderPanel(registry: ProviderRegistry, cspSource: string, version = 'development'): string {
   const nonce = randomBytes(16).toString('base64');
   const providerOptions = registry.adapters.map(adapter => `<option value="${escapeHtml(adapter.id)}">${escapeHtml(adapter.label)}</option>`).join('');
+  const providerCards = registry.adapters.map(adapter => `<article class="provider-card" data-provider="${escapeHtml(adapter.id)}"><div class="provider-head"><strong>${escapeHtml(adapter.label)}</strong><span class="provider-badge">Checking…</span></div><p class="provider-detail">Checking provider…</p><div class="provider-actions"><button type="button" class="choose-provider secondary" data-provider="${escapeHtml(adapter.id)}">${adapter.id === 'ollama' ? 'Local setup' : adapter.requiresKey ? 'Add or update key' : 'Set optional key'}</button><button type="button" class="open-key-page link-button" data-provider="${escapeHtml(adapter.id)}">${adapter.id === 'ollama' ? 'Install Ollama ↗' : adapter.requiresKey ? 'Get API key ↗' : 'Key dashboard ↗'}</button></div></article>`).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
   <style>
     :root { color-scheme: light dark; }
     body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); margin: 0; padding: 26px; }
-    main { max-width: 860px; margin: auto; } h1 { margin: 0 0 8px; font-size: 1.6rem; } h2 { font-size: 1.1rem; margin: 22px 0 8px; }
+    main { max-width: 960px; margin: auto; } h1 { margin: 0 0 8px; font-size: 1.7rem; } h2 { font-size: 1.1rem; margin: 0 0 8px; }
     p { line-height: 1.5; } .muted { color: var(--vscode-descriptionForeground); }
     .toolbar, .row, .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-    .toolbar { justify-content: space-between; margin: 12px 0; } .tabs { border-bottom: 1px solid var(--vscode-panel-border); margin: 14px 0 20px; }
+    .toolbar { justify-content: space-between; margin: 14px 0 22px; } .tabs { border-bottom: 1px solid var(--vscode-panel-border); margin: 24px 0 16px; }
     .tabs button { background: transparent; color: var(--vscode-foreground); border-radius: 0; border-bottom: 2px solid transparent; }
     .tabs button[aria-selected="true"] { border-bottom-color: var(--vscode-focusBorder); font-weight: 700; }
-    [role="tabpanel"][hidden] { display: none; } .card { border: 1px solid var(--vscode-panel-border); border-radius: 7px; padding: 18px; background: var(--vscode-editorWidget-background); }
+    [hidden] { display: none !important; } .card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 20px; background: var(--vscode-editorWidget-background); }
+    .hero { border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 12px; } .hero p { margin: 0; max-width: 680px; }
+    .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .section-heading p { margin: 0 0 12px; } .section-number { color: var(--vscode-textLink-foreground); margin-right: 8px; }
+    .control-grid { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.3fr); gap: 20px; }
+    .control-grid .stack { align-content: start; } .choice-list { display: grid; gap: 4px; }
+    .subsection { border-top: 1px solid var(--vscode-panel-border); margin-top: 20px; padding-top: 18px; }
+    .provider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); gap: 10px; margin: 12px 0 20px; }
+    .provider-card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 14px; background: var(--vscode-editor-background); }
+    .provider-card.selected { border-color: var(--vscode-focusBorder); }
+    .provider-head, .provider-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .provider-badge { font-size: .78rem; border-radius: 12px; padding: 3px 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+    .provider-detail { color: var(--vscode-descriptionForeground); font-size: .85rem; min-height: 3em; margin: 10px 0; }
+    .provider-actions button { font-size: .85rem; } .key-editor { border-top: 1px solid var(--vscode-panel-border); padding-top: 18px; }
+    .key-editor .row { margin-top: 10px; } details { margin-top: 18px; } summary { cursor: pointer; font-weight: 600; }
+    .link-button { background: transparent; color: var(--vscode-textLink-foreground); padding: 5px 0; } .link-button:hover { background: transparent; text-decoration: underline; }
+    .secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+    @media (max-width: 650px) { body { padding: 16px; } .control-grid { grid-template-columns: 1fr; } }
     label { font-weight: 600; } .stack { display: grid; gap: 8px; max-width: 630px; }
     input[type="password"], input[type="number"], select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 3px; padding: 7px; }
     input[type="password"] { flex: 1 1 220px; min-width: 0; } select { min-width: 230px; max-width: 100%; }
@@ -157,42 +183,43 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     #remove-key { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
     #notice { min-height: 1.5em; color: var(--vscode-descriptionForeground); }
     .status-list, .priority-list { list-style: none; padding: 0; margin: 8px 0; }
-    .status-list li, .priority-list li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding: 8px 0; cursor: grab; } .priority-list li:active { cursor: grabbing; } .priority-list li.dragging { opacity: .5; } .priority-list li.drop-target { border-top: 2px solid var(--vscode-focusBorder); }
+    .status-list li, .priority-list li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding: 8px 0; } .priority-list li { cursor: grab; } .priority-list li:active { cursor: grabbing; } .priority-list li.dragging { opacity: .5; } .priority-list li.drop-target { border-top: 2px solid var(--vscode-focusBorder); }
     .status-list strong { min-width: 110px; } .priority-list span { flex: 1; } .priority-list button { min-width: 32px; }
     .status-list small { color: var(--vscode-descriptionForeground); } .switch { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
     footer { margin-top: 20px; font-size: .85rem; color: var(--vscode-descriptionForeground); }
   </style></head><body><main>
-    <h1>Free LLM Providers <small class="muted">v${escapeHtml(version)}</small></h1><p class="muted">Manage keys and choose how verified free models are used in Chat and inline autocomplete.</p>
-    <div class="toolbar"><span id="summary" aria-live="polite">Checking providers…</span><button id="refresh" type="button">Refresh models</button></div>
+    <header class="hero"><h1>Free LLM Providers <small class="muted">v${escapeHtml(version)}</small></h1><p class="muted">Connect a provider or local Ollama, choose your first model, and control where free models appear.</p></header>
+    <div class="toolbar"><strong id="summary" aria-live="polite">Checking providers…</strong><button id="refresh" type="button">Refresh models</button></div>
     <section id="autocomplete-controls" class="card">
-      <h2>Inline autocomplete</h2><div class="stack"><label for="autocomplete-model">First model</label>
+      <div class="section-heading"><h2><span class="section-number">01</span> Use free models</h2><p class="muted">Your main controls</p></div>
+      <div class="control-grid"><div class="stack"><label for="autocomplete-model">First autocomplete model</label>
       <select id="autocomplete-model"><option value="">Choose a verified free model</option></select><span id="autocomplete-status" class="muted" role="status"></span></div>
-      <label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
-      <p class="muted">Autocomplete always tries the verified free alternatives below if the first model is rate limited before any suggestion appears.</p>
-      <h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
-      <p class="muted">On by default for Chat. Switching stops after text or a tool call appears. Paid models are never selected.</p>
-      <label class="switch"><input id="show-copilot" type="checkbox" /> Show verified free models in Copilot Chat and Agent</label>
-      <p class="muted">Turn this off to hide models from the Chat picker. Inline autocomplete can stay enabled.</p>
+      <div class="choice-list"><label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
+      <span class="muted">Autocomplete always tries another verified free model if rate limited before a suggestion appears.</span>
+      <label class="switch"><input id="show-copilot" type="checkbox" /> Show models in Copilot Chat and Agent</label></div></div>
+      <div class="subsection"><h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
+      <p class="muted">On by default. Switching stops after text or a tool call appears. Paid models are never selected.</p></div>
     </section>
     <div class="tabs" role="tablist" aria-label="Provider settings">
-      <button id="tab-keys" role="tab" aria-selected="true" aria-controls="panel-keys" type="button">API Keys</button>
-      <button id="tab-order" role="tab" aria-selected="false" aria-controls="panel-order" type="button">Model Order</button>
+      <button id="tab-keys" role="tab" aria-selected="true" aria-controls="panel-keys" type="button">02 Connect providers</button>
+      <button id="tab-order" role="tab" aria-selected="false" aria-controls="panel-order" type="button">03 Model priority</button>
     </div>
     <div id="notice" role="status" aria-live="polite"></div>
     <section id="panel-keys" role="tabpanel" aria-labelledby="tab-keys" class="card">
-      <div class="stack"><label for="provider">Provider</label><select id="provider">${providerOptions}</select>
+      <div class="section-heading"><div><h2>Connect a provider</h2><p class="muted">Open its key page and save a key here. Local Ollama needs no key; LLM7.io may work anonymously.</p></div></div>
+      <div id="provider-grid" class="provider-grid">${providerCards}</div>
+      <div class="key-editor"><div class="stack"><label for="provider">Selected provider</label><select id="provider">${providerOptions}</select>
       <span id="key-state" class="muted">Checking key…</span><span id="provider-note" class="muted"></span>
       <label for="key">API key</label></div>
-      <div class="row"><input id="key" type="password" placeholder="Paste one provider API key" autocomplete="off" spellcheck="false" />
-      <button id="save-key" type="button">Save key</button><button id="remove-key" type="button">Remove key</button></div>
-      <h2>Request timeout</h2><div class="stack"><label for="request-timeout">Maximum time for provider requests in milliseconds.</label><div class="row"><input id="request-timeout" type="number" min="1000" max="300000" step="1000" value="60000" /><button id="save-timeout" type="button">Save timeout</button></div></div>
-      <h2>Provider status</h2><ul id="status-list" class="status-list"></ul>
+      <div id="key-row" class="row"><input id="key" type="password" placeholder="Paste one provider API key" autocomplete="off" spellcheck="false" />
+      <button id="save-key" type="button">Save key</button><button id="remove-key" class="secondary" type="button">Remove key</button></div></div>
+      <details><summary>Advanced · Request timeout</summary><div class="stack"><label for="request-timeout">Maximum time for provider requests in milliseconds.</label><div class="row"><input id="request-timeout" type="number" min="1000" max="300000" step="1000" value="60000" /><button id="save-timeout" type="button">Save timeout</button></div></div></details>
     </section>
     <section id="panel-order" role="tabpanel" aria-labelledby="tab-order" class="card" hidden>
-      <h2>Model priority</h2><p class="muted">Drag any model to reorder it, or use the arrow buttons. The top model becomes the first autocomplete model; the rest are fallback choices.</p>
+      <h2>Model priority</h2><p class="muted">Drag to reorder, or use the arrow buttons. The top model is used first for autocomplete; the rest are fallback choices.</p>
       <ol id="priority-list" class="priority-list"></ol>
     </section>
-    <footer>Keys are stored in VS Code SecretStorage and never shown again. Only verified zero-price models appear. Open Chat → Manage Language Models to control picker visibility.</footer>
+    <footer>Keys are stored in VS Code SecretStorage. Remote models require verified zero pricing; Ollama models run locally without a provider fee. Open Chat → Manage Language Models to control picker visibility.</footer>
   </main><script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const byId = id => document.getElementById(id);
@@ -215,6 +242,10 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       keyInput.value = ''; busy(true); vscode.postMessage({ type: 'save', provider: providerSelect.value, key });
     });
     byId('remove-key').addEventListener('click', () => { keyInput.value = ''; busy(true); vscode.postMessage({ type: 'remove', provider: providerSelect.value }); });
+    for (const button of document.querySelectorAll('.choose-provider')) button.addEventListener('click', () => {
+      providerSelect.value = button.dataset.provider; keyInput.value = ''; showProvider(); keyInput.focus();
+    });
+    for (const button of document.querySelectorAll('.open-key-page')) button.addEventListener('click', () => vscode.postMessage({ type: 'openKeyPage', provider: button.dataset.provider }));
     byId('save-timeout').addEventListener('click', () => {
       const value = Number(byId('request-timeout').value);
       if (!Number.isInteger(value) || value < 1000 || value > 300000) { notice.textContent = 'Timeout must be between 1,000 and 300,000 milliseconds.'; return; }
@@ -222,9 +253,11 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     });
     function showProvider() {
       const item = state?.providers.find(p => p.id === providerSelect.value); if (!item) return;
-      byId('key-state').textContent = item.hasKey ? 'API key saved' : (item.requiresKey ? 'API key required' : 'Key optional; anonymous access may work');
+      byId('key-state').textContent = item.id === 'ollama' ? 'No API key needed' : item.hasKey ? 'API key saved' : (item.requiresKey ? 'API key required' : 'Key optional; anonymous access may work');
+      byId('key-row').hidden = item.id === 'ollama';
       keyInput.placeholder = item.hasKey ? '******** (saved; type to replace)' : 'Paste one provider API key';
-      byId('provider-note').textContent = item.note + ' ' + item.status;
+      byId('provider-note').textContent = item.keyGuidance;
+      for (const card of document.querySelectorAll('.provider-card')) card.classList.toggle('selected', card.dataset.provider === item.id);
     }
     providerSelect.addEventListener('change', () => { keyInput.value = ''; showProvider(); });
     function updateAutocomplete() { vscode.postMessage({ type: 'autocomplete', enabled: autocompleteEnabled.checked, modelId: firstModel.value }); }
@@ -278,13 +311,13 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       if (message.type !== 'state') return;
       state = message;
       byId('request-timeout').value = String(message.timeoutMs);
-      byId('summary').textContent = message.total + ' verified free model' + (message.total === 1 ? '' : 's') + ' available';
+      byId('summary').textContent = message.total + ' free or local model' + (message.total === 1 ? '' : 's') + ' available';
       showProvider();
-      const statuses = byId('status-list'); statuses.replaceChildren();
       for (const item of message.providers) {
-        const row = document.createElement('li'), name = document.createElement('strong'), detail = document.createElement('small');
-        name.textContent = item.label; detail.textContent = item.status + (item.hasKey ? ' · key saved' : '');
-        row.append(name, detail); statuses.append(row);
+        const card = [...document.querySelectorAll('.provider-card')].find(card => card.dataset.provider === item.id);
+        if (!card) continue;
+        card.querySelector('.provider-badge').textContent = item.id === 'ollama' ? 'Local · no key' : item.hasKey ? 'Key saved' : (item.requiresKey ? 'Key needed' : 'Key optional');
+        card.querySelector('.provider-detail').textContent = item.status + ' ' + item.note;
       }
       firstModel.replaceChildren();
       const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'Choose a verified free model'; firstModel.append(placeholder);

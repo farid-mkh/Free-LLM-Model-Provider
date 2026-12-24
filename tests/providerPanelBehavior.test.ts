@@ -3,10 +3,12 @@ let receive: ((message: unknown) => void) | undefined;
 const values: Record<string, unknown> = { modelPriority: [], autocompleteModel: '' };
 const config = { get: (name: string, fallback: unknown) => values[name] ?? fallback, update: vi.fn(async (name: string, value: unknown) => { values[name] = value; }) };
 const postMessage = vi.fn(async (_message: any) => true);
+const openExternal = vi.hoisted(() => vi.fn(async (_uri: unknown) => true));
 const preferences = { enabled: () => Boolean(values.autocompleteEnabled), model: () => String(values.autocompleteModel ?? ''), setEnabled: vi.fn(async (value: boolean) => { values.autocompleteEnabled = value; }), setModel: vi.fn(async (value: string) => { values.autocompleteModel = value; }) };
 const timeout = { value: () => Number(values.timeoutMs ?? 60_000), set: vi.fn(async (value: number) => { values.timeoutMs = value; }) };
 vi.mock('vscode', () => ({
   ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
+  Uri: { parse: (value: string) => value }, env: { openExternal },
   workspace: { getConfiguration: () => config },
   window: { createWebviewPanel: () => ({ webview: { cspSource: 'vscode-resource:', html: '', postMessage, onDidReceiveMessage: (callback: (message: unknown) => void) => { receive = callback; } }, onDidDispose: () => {}, reveal: () => {}, dispose: () => {} }) }
 }));
@@ -83,4 +85,16 @@ it('rejects invalid timeouts', async () => {
   receive?.({ type: 'timeout', value: 500 });
   await (panel as any).queue;
   expect(timeout.set).not.toHaveBeenCalled();
+});
+
+it('opens only a registered provider key page', async () => {
+  openExternal.mockClear();
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any, preferences as any, timeout as any);
+  panel.show();
+  receive?.({ type: 'openKeyPage', provider: 'groq' });
+  await (panel as any).queue;
+  expect(openExternal).toHaveBeenCalledWith('https://console.groq.com/keys');
+  receive?.({ type: 'openKeyPage', provider: 'https://evil.example' });
+  await (panel as any).queue;
+  expect(openExternal).toHaveBeenCalledTimes(1);
 });

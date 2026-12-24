@@ -53,7 +53,9 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         if (adapter.requiresKey && !key) { statuses[adapter.id] = 'API key required'; return; }
         const models = await adapter.discover(key, timed.signal);
         for (const model of models) discovered.set(model.id, model);
-        statuses[adapter.id] = models.length ? `${models.length} verified free models` : 'No eligible free models in live catalog';
+        statuses[adapter.id] = adapter.id === 'ollama'
+          ? (models.length ? `${models.length} installed local models ready` : 'No local chat models installed. Pull a model with Ollama, then refresh.')
+          : (models.length ? `${models.length} verified free models` : 'No eligible free models in live catalog');
       } catch (error) { statuses[adapter.id] = error instanceof ProviderError ? `${error.kind}: ${error.message}` : 'Catalog unavailable'; }
       finally { timed.dispose(); }
     }));
@@ -81,7 +83,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     const estimatedInput = approximateTokens(JSON.stringify(input));
     const needsTools = tools.length > 0 || input.some(message => message.role === 'tool' || !!message.tool_calls?.length);
     const allowFallback = options.modelOptions?.freeLlmAutocomplete === true || this.fallbackEnabled();
-    const candidates = [model, ...(allowFallback ? orderFallbackModels(this.list().filter(other => other.id !== model.id && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
+    const candidates = [model, ...(allowFallback ? orderFallbackModels(this.list().filter(other => other.id !== model.id && (model.provider !== 'ollama' || other.provider === 'ollama') && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
     let lastRateLimit: ProviderError | undefined;
     for (const [index, candidate] of candidates.entries()) {
       if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');

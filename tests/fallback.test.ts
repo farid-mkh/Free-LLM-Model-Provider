@@ -67,3 +67,15 @@ it('can hide Copilot models without removing autocomplete model metadata', () =>
   expect(provider.provideLanguageModelChatInformation()).toEqual([]);
   expect(provider.getModelInformation(first.id)?.id).toBe(first.id);
 });
+
+it('keeps fallback local when an Ollama model is selected', async () => {
+  const local: Model = { ...first, id: 'ollama:local', provider: 'ollama', remoteId: 'local', name: 'Local' };
+  const remoteStream = vi.fn();
+  const localAdapter = { id: 'ollama', label: 'Ollama', requiresKey: false, discover: vi.fn(async () => [local]), stream: vi.fn(async () => { throw new ProviderError('rate_limit', 'busy'); }) };
+  const remoteAdapter = { id: 'openrouter', label: 'OpenRouter', requiresKey: true, discover: vi.fn(async () => [first]), stream: remoteStream };
+  const provider = new FreeLanguageModelProvider({ get: (id: string) => id === 'ollama' ? localAdapter : remoteAdapter } as any, { get: async () => 'key' } as any, () => 1000);
+  (provider as any).models = new Map([[local.id, local], [first.id, first]]);
+  const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as any;
+  await expect(provider.provideLanguageModelChatResponse({ id: local.id } as any, [], { toolMode: 1 }, { report: vi.fn() }, token)).rejects.toMatchObject({ kind: 'rate_limit' });
+  expect(remoteStream).not.toHaveBeenCalled();
+});

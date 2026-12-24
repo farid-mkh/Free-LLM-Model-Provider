@@ -1,4 +1,4 @@
-export type ProviderId = 'llm7' | 'opencode' | 'openrouter' | 'gemini' | 'groq' | 'cerebras';
+export type ProviderId = 'llm7' | 'opencode' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'ollama';
 export interface CatalogEntry { id: string; name: string; provider: string; supportsTools?: boolean }
 export interface Model { id: string; provider: ProviderId; remoteId: string; name: string; maxInputTokens: number; maxOutputTokens: number; tools: boolean; detail: string }
 export type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | null; tool_call_id?: string; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[] };

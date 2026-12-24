@@ -3,6 +3,7 @@ import { ModelCatalog } from '../src/catalog/modelCatalog';
 import { ProviderRegistry } from '../src/providers/providerRegistry';
 import { OpenRouterAdapter } from '../src/providers/openRouter';
 import { Llm7Adapter } from '../src/providers/llm7';
+import { OllamaAdapter } from '../src/providers/ollama';
 import { freePrice, ChatSseParser, streamChat } from '../src/providers/openAICompatible';
 import type { Model } from '../src/types';
 const model: Model = { id: 'openrouter:test:free', provider: 'openrouter', remoteId: 'test:free', name: 'Test', maxInputTokens: 1000, maxOutputTokens: 100, tools: true, detail: 'free' };
@@ -16,10 +17,38 @@ describe('catalog and registry', () => {
     expect(catalog.providers().length).toBeGreaterThan(0);
     expect(catalog.byProvider('cerebras').length).toBeGreaterThan(0);
   });
-  it('registers six distinct adapters', () => {
+  it('registers seven distinct adapters including local Ollama', () => {
     const registry = new ProviderRegistry();
-    expect(registry.adapters.map(a => a.id)).toEqual(['openrouter', 'llm7', 'opencode', 'gemini', 'groq', 'cerebras']);
-    expect(registry.get('openrouter')).toBe(registry.adapters[0]);
+    expect(registry.adapters.map(a => a.id)).toEqual(['ollama', 'openrouter', 'llm7', 'opencode', 'gemini', 'groq', 'cerebras']);
+    expect(registry.get('ollama')).toBe(registry.adapters[0]);
+  });
+});
+describe('local Ollama', () => {
+  it('discovers installed chat models, excludes cloud and embedding models, and checks tool support', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/tags')) return new Response(JSON.stringify({ models: [
+        { name: 'qwen:latest', size: 2_000, digest: 'abc' },
+        { name: 'gemma:cloud', size: 1_000, digest: 'cloud' },
+        { name: 'embed:latest', size: 500, digest: 'def' },
+        { name: 'remote:latest', size: 0, digest: 'ghi' }
+      ] }), { status: 200 });
+      const name = JSON.parse(String(init?.body)).model;
+      return new Response(JSON.stringify(name === 'qwen:latest' ? { capabilities: ['completion', 'tools'], parameters: 'num_ctx 8192', model_info: { 'qwen.context_length': 32768 } } : { capabilities: ['embedding'] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const models = await new OllamaAdapter().discover(undefined, new AbortController().signal);
+    expect(models.map(model => model.id)).toEqual(['ollama:qwen:latest']);
+    expect(models[0]).toMatchObject({ tools: true, maxInputTokens: 6144, maxOutputTokens: 2048 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it('uses the local OpenAI chat endpoint without a key', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response('data: {"choices":[{"delta":{"content":"local"}}]}\n\ndata: [DONE]\n\n', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const model = { id: 'ollama:qwen', provider: 'ollama', remoteId: 'qwen', name: 'qwen', maxInputTokens: 3072, maxOutputTokens: 1024, tools: false, detail: '' } as Model;
+    const parts: unknown[] = [];
+    await new OllamaAdapter().stream(model, [{ role: 'user', content: 'hello' }], [], undefined, undefined, new AbortController().signal, part => parts.push(part));
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:11434/v1/chat/completions');
+    expect(parts).toEqual([{ text: 'local' }]);
   });
 });
 describe('free policy', () => {

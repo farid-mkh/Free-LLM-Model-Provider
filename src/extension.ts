@@ -29,7 +29,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('freeLlm.showProviderStatus', () => panel.show()),
     vscode.commands.registerCommand('freeLlm.refreshModels', async () => {
       const status = await provider.refresh();
-      const failures = Object.entries(status).filter(([, value]) => !value.includes('verified free models')).map(([id, value]) => `${id}: ${value}`);
+      const failures = Object.entries(status).filter(([, value]) => !value.includes('verified free models') && !value.includes('local models ready')).map(([id, value]) => `${id}: ${value}`);
       vscode.window.showInformationMessage(`Free LLM: ${provider.list().length} verified models.${failures.length ? ` ${failures.join('; ')}` : ''}`);
     }),
     vscode.commands.registerCommand('freeLlm.testModel', async () => {

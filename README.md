@@ -1,25 +1,27 @@
 # Free LLM Model Provider
 
-Use verified free third-party models in VS Code's built-in Chat and Agent model picker, with optional inline code suggestions. The extension adds models to VS Code; it does not add a separate chat interface. It requires VS Code 1.150 or newer.
+Use verified free third-party models and installed local Ollama models in VS Code's built-in Chat and Agent model picker, with optional inline code suggestions. The extension adds models to VS Code; it does not add a separate chat interface. It requires VS Code 1.150 or newer.
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.11.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.13.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.11.vsix
+   code --install-extension free-llm-model-provider-0.2.13.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
-3. Run **Free LLM: Open Providers**, or click **Free LLM** in the status bar. The **API Keys** tab opens by default with one provider selector and one key field. Choose OpenRouter, paste its key, and select **Save key**. LLM7.io can be refreshed without a key. Keys are saved in VS Code SecretStorage. A saved key appears as `********` in the input; the real value is never displayed again.
-4. Select **Refresh models** in the provider panel. Each card shows key status, live catalog status, and verified free model names. If no models appear, read the status shown on that card.
-5. Open VS Code Chat, select a model from the model picker, and choose a model labeled **OpenRouter free variant** or **LLM7.io**. You can use the selected model in Chat or Agent mode when its capabilities allow it. Run **Free LLM: Test Model** for a short inference check before longer work.
+3. Run **Free LLM: Open Providers**, or click **Free LLM** in the status bar. In **Connect providers**, choose a provider and use its **Get API key** link to open the official key page. Paste its key and select **Save key**. LLM7.io can be refreshed without a key. For local models, choose **Ollama (local)** and use **Install Ollama**; no key is needed. Keys are saved in VS Code SecretStorage. A saved key appears as `********` in the input; the real value is never displayed again.
+4. Select **Refresh models** in the provider panel. Each provider card shows key and live catalog status. If no models appear, read the status shown on its card.
+5. Open VS Code Chat, select a model from the model picker, and choose a model labeled **Ollama**, **OpenRouter free variant**, or **LLM7.io**. You can use the selected model in Chat or Agent mode when its capabilities allow it. Run **Free LLM: Test Model** for a short inference check before longer work.
+
+For Ollama, start the desktop app or run `ollama serve` on the machine running the extension. Pull a local chat model with `ollama pull <model-name>`, then select **Refresh models**. The extension connects to `127.0.0.1:11434`, checks installed models with `/api/tags` and `/api/show`, and excludes Ollama `:cloud` models. Chat and autocomplete use the local `/v1/chat/completions` endpoint. If you select a local model, fallback stays among local Ollama models so a prompt is not sent to a remote provider. Local inference needs enough RAM or GPU memory for the chosen model; Ollama model downloads and hardware use are your responsibility.
 
 An active GitHub Copilot setup and your organization's model policy may affect whether third-party models appear in Chat. Use **Chat: Manage Language Models** to inspect enabled models if the picker is empty.
 
 ## Managing providers and keys
 
-- **Free LLM: Open Providers**, **Configure Provider**, **Manage API Keys**, and **Show Provider Status** open the same visual setup panel. Use the **API Keys** tab to select a provider, then **Save key** or **Remove key**. Removing an OpenRouter key also removes its models after refresh.
+- **Free LLM: Open Providers**, **Configure Provider**, **Manage API Keys**, and **Show Provider Status** open the same visual setup panel. Use **Connect providers** to open each provider's official key page, then **Save key** or **Remove key**. Removing an OpenRouter key also removes its models after refresh.
 - **Free LLM: Refresh Models** fetches current provider metadata and updates the picker.
 - **Free LLM: Test Model** sends “Reply with OK.” to the selected model and shows the beginning of its response.
 
@@ -29,7 +31,7 @@ Chat rate-limit fallback is on by default; its toggle is in the always-visible *
 
 Open **Free LLM: Open Providers**, choose a **First model** in the autocomplete controls above the tabs, then turn on **Enable ghost-text suggestions**. Suggestions appear after a short typing pause in file editors and can be accepted with Tab. The enable checkbox and first-model choice are saved in extension storage and stay selected when you reopen the panel, even if the provider is temporarily unavailable; suggestions start once you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model temporarily disappears from the verified free list, the enabled setting remains on and suggestions resume after the model is verified again. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
 
-To adjust network timeouts, use **Request timeout** in the panel’s **API Keys** tab. Enter milliseconds from 1,000 to 300,000 and select **Save timeout**. The default is 60,000 milliseconds.
+To adjust network timeouts, expand **Advanced · Request timeout** in **Connect providers**. Enter milliseconds from 1,000 to 300,000 and select **Save timeout**. The default is 60,000 milliseconds.
 
 To hide this extension's models from the Copilot Chat and Agent picker, turn off **Show verified free models in Copilot Chat and Agent** above the tabs. Inline autocomplete remains available. The **Free LLM Providers** status bar button opens this panel.
 
@@ -37,6 +39,7 @@ To hide this extension's models from the Copilot Chat and Agent picker, turn off
 
 | Provider | Current availability | Requirements |
 | --- | --- | --- |
+| Ollama (local) | Installed local chat models, excluding `:cloud` models | Ollama server on `127.0.0.1:11434`; no key or provider fee; local compute required |
 | OpenRouter | Zero-priced `:free` text variants shown from its live model API | API key; free requests have rate and daily limits |
 | LLM7.io | Catalog-listed models shown only when its live API explicitly reports zero input and output prices | Anonymous access may work; service quotas apply |
 | OpenCode | No models exposed | Its free chat tier is restricted to OpenCode clients |
@@ -44,11 +47,11 @@ To hide this extension's models from the Copilot Chat and Agent picker, turn off
 | Groq | No models exposed | Account tier and billing eligibility are not verified |
 | Cerebras | No models exposed | Its free trial is time limited; current billing eligibility is not verified |
 
-The bundled `free-llm-models` package supplies discovery hints, not inference or price guarantees. A model is excluded if price data is missing or nonzero. The extension checks pricing again before each request and never automatically switches to another model. A provider can still change its terms or quota independently; check your provider account before use.
+The bundled `free-llm-models` package supplies remote discovery hints, not inference or price guarantees. Remote models are excluded if price data is missing or nonzero, and pricing is checked again before each request. Local Ollama models are verified as installed on the local server rather than by a price API. The extension can switch to another eligible model on rate limits, as described above; paid remote models and Ollama cloud models are never selected. A provider can still change its terms or quota independently; check your provider account before use.
 
 ## Security and limitations
 
-API keys are stored in VS Code SecretStorage, not settings files. The selected provider receives your prompts and any tool data over HTTPS. This extension does not log keys or prompt bodies. Review each provider's privacy terms before sending sensitive content.
+API keys are stored in VS Code SecretStorage, not settings files. Remote providers receive your prompts and any tool data over HTTPS. Ollama requests go to the local loopback server over HTTP. This extension does not log keys or prompt bodies. Review each remote provider's privacy terms before sending sensitive content.
 
 Only text input and output are supported. Tool calling is advertised only when live model metadata reports it; VS Code Chat or Agent executes tools and passes results back. Token counts are approximate, based on UTF-8 bytes divided by four, so actual context use can differ. The inference implementation uses OpenAI-compatible Chat Completions streaming. Provider errors and rate limits are surfaced to the user.
 
