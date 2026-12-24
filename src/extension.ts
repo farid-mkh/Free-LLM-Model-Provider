@@ -12,10 +12,10 @@ export async function activate(context: vscode.ExtensionContext) {
   const timeout = () => vscode.workspace.getConfiguration('freeLlm').get<number>('requestTimeoutMs', 60000);
   const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []));
   const panel = new ProviderPanel(registry, credentials, provider);
-  const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
   statusBar.command = 'freeLlm.openProviders';
-  statusBar.tooltip = 'Open Free LLM provider setup and status';
-  const updateCount = () => { statusBar.text = `$(sparkle) Free LLM: ${provider.list().length}`; };
+  statusBar.tooltip = 'Open Free LLM provider setup, API keys, and model order';
+  const updateCount = () => { statusBar.text = `$(sparkle) Free LLM Providers (${provider.list().length})`; };
   updateCount(); statusBar.show();
   context.subscriptions.push(provider, panel, statusBar, provider.onDidChangeLanguageModelChatInformation(updateCount), vscode.lm.registerLanguageModelChatProvider('free-llm', provider), vscode.languages.registerInlineCompletionItemProvider({ scheme: 'file' }, new FreeInlineCompletionProvider(provider)));
   context.subscriptions.push(

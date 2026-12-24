@@ -4,18 +4,22 @@ import { renderPanel } from '../src/ui/providerPanel';
 import { ProviderRegistry } from '../src/providers/providerRegistry';
 
 describe('provider setup panel', () => {
-  it('renders every provider with separate key controls and a restrictive CSP', () => {
+  it('renders two tabs with one key field and a restrictive CSP', () => {
     const html = renderPanel(new ProviderRegistry(), 'vscode-webview-resource:');
     for (const id of ['openrouter', 'llm7', 'opencode', 'gemini', 'groq', 'cerebras']) {
-      expect(html).toContain(`data-provider="${id}"`);
+      expect(html).toContain(`<option value="${id}">`);
     }
-    expect(html.match(/<button data-action="save"/g)).toHaveLength(6);
-    expect(html.match(/<button data-action="remove"/g)).toHaveLength(6);
+    expect(html).toContain('id="tab-keys"');
+    expect(html).toContain('id="tab-order"');
+    expect(html.match(/<input id="key" type="password"/g)).toHaveLength(1);
     expect(html).toContain("default-src 'none'");
     expect(html).toContain("script-src 'nonce-");
     expect(html).toContain('type="password"');
     expect(html).toContain('autocomplete="off"');
-    expect(html).toContain('Fallback priority');
+    expect(html).toContain('Alternative model priority');
     expect(html).toContain('priority-list');
+    const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)?.[1];
+    expect(script).toBeDefined();
+    expect(() => new Function(script)).not.toThrow();
   });
 });

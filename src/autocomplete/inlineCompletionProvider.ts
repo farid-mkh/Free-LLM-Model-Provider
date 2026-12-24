@@ -56,7 +56,7 @@ export class FreeInlineCompletionProvider implements vscode.InlineCompletionItem
     try {
       await this.models.provideLanguageModelChatResponse(model,
         [{ role: vscode.LanguageModelChatMessageRole.User, name: undefined, content: [new vscode.LanguageModelTextPart(prompt)] }],
-        { toolMode: vscode.LanguageModelChatToolMode.Auto, modelOptions: { systemPrompt, maxOutputTokens: 160 } },
+        { toolMode: vscode.LanguageModelChatToolMode.Auto, modelOptions: { systemPrompt, maxOutputTokens: 160, freeLlmAutocomplete: true } },
         { report: part => { if (part instanceof vscode.LanguageModelTextPart) output += part.value; } }, token);
     } catch { return []; }
     if (token.isCancellationRequested || document.version !== version) return [];

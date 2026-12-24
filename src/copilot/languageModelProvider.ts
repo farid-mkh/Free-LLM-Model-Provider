@@ -71,7 +71,8 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     const input = convertMessages(messages, typeof options.modelOptions?.systemPrompt === 'string' ? options.modelOptions.systemPrompt : undefined);
     const estimatedInput = approximateTokens(JSON.stringify(input));
     const needsTools = tools.length > 0 || input.some(message => message.role === 'tool' || !!message.tool_calls?.length);
-    const candidates = [model, ...(this.fallbackEnabled() ? orderFallbackModels(this.list().filter(other => other.id !== model.id && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
+    const allowFallback = options.modelOptions?.freeLlmAutocomplete === true || this.fallbackEnabled();
+    const candidates = [model, ...(allowFallback ? orderFallbackModels(this.list().filter(other => other.id !== model.id && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
     let lastRateLimit: ProviderError | undefined;
     for (const [index, candidate] of candidates.entries()) {
       if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');
@@ -108,7 +109,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         return;
       } catch (error) {
         if (timed.signal.aborted) throw new ProviderError(token.isCancellationRequested ? 'cancelled' : 'timeout', token.isCancellationRequested ? 'Request cancelled.' : 'Provider request timed out.');
-        if (!(error instanceof ProviderError) || error.kind !== 'rate_limit' || emitted || !this.fallbackEnabled()) throw error;
+        if (!(error instanceof ProviderError) || error.kind !== 'rate_limit' || emitted || !allowFallback) throw error;
         lastRateLimit = error;
       } finally { timed.dispose(); }
     }

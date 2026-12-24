@@ -4,14 +4,14 @@ Use verified free third-party models in VS Code's built-in Chat and Agent model 
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.1.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.2.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.1.vsix
+   code --install-extension free-llm-model-provider-0.2.2.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
-3. Run **Free LLM: Open Providers**, or click **Free LLM** in the status bar. The provider panel shows a card for every provider. Paste an OpenRouter key into its card and select **Save key**. LLM7.io can be refreshed without a key. Keys are saved in VS Code SecretStorage and are never displayed again.
+3. Run **Free LLM: Open Providers**, or click **Free LLM** in the status bar. The **API Keys** tab opens by default with one provider selector and one key field. Choose OpenRouter, paste its key, and select **Save key**. LLM7.io can be refreshed without a key. Keys are saved in VS Code SecretStorage and are never displayed again.
 4. Select **Refresh models** in the provider panel. Each card shows key status, live catalog status, and verified free model names. If no models appear, read the status shown on that card.
 5. Open VS Code Chat, select a model from the model picker, and choose a model labeled **OpenRouter free variant** or **LLM7.io**. You can use the selected model in Chat or Agent mode when its capabilities allow it. Run **Free LLM: Test Model** for a short inference check before longer work.
 
@@ -19,15 +19,15 @@ An active GitHub Copilot setup and your organization's model policy may affect w
 
 ## Managing providers and keys
 
-- **Free LLM: Open Providers**, **Configure Provider**, **Manage API Keys**, and **Show Provider Status** open the same visual setup panel. Each card has **Save key** and **Remove key** controls. Removing an OpenRouter key also removes its models after refresh.
+- **Free LLM: Open Providers**, **Configure Provider**, **Manage API Keys**, and **Show Provider Status** open the same visual setup panel. Use the **API Keys** tab to select a provider, then **Save key** or **Remove key**. Removing an OpenRouter key also removes its models after refresh.
 - **Free LLM: Refresh Models** fetches current provider metadata and updates the picker.
 - **Free LLM: Test Model** sends “Reply with OK.” to the selected model and shows the beginning of its response.
 
-Rate-limit fallback is on by default for Chat and inline autocomplete. Use **Automatically try another verified free model on rate limits** in the provider panel to turn it off. Move models up or down in **Fallback priority** to choose the order. The selected Chat or autocomplete model is tried first; the priority list orders the alternatives. Fallback happens only before any response or tool call is emitted, and every candidate is checked again for zero pricing. If no compatible verified model is available, the request fails with a rate-limit error.
+Chat rate-limit fallback is on by default; its toggle is in the **Model Order** tab. Inline autocomplete always tries another verified free model on rate limits, even when Chat fallback is off. Move models up or down in **Alternative model priority** to choose the order. The selected Chat or autocomplete model is tried first; the priority list orders the alternatives. Fallback happens only before any response or tool call is emitted, and every candidate is checked again for zero pricing. If no compatible verified model is available, the request fails with a rate-limit error.
 
 ## Inline autocomplete
 
-Open **Free LLM: Open Providers**, choose an **Inline autocomplete model**, then turn on **Enable ghost-text suggestions**. Suggestions appear after a short typing pause in file editors and can be accepted with Tab. Autocomplete is off until you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model disappears from the verified free list, suggestions stop. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
+Open **Free LLM: Open Providers**, open the **Model Order** tab, choose a **First model**, then turn on **Enable ghost-text suggestions**. Suggestions appear after a short typing pause in file editors and can be accepted with Tab. Autocomplete is off until you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model disappears from the verified free list, suggestions stop. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
 
 To adjust network timeouts, set **Free LLM Model Provider: Request Timeout Ms** in VS Code Settings. The default is 60 seconds.
 

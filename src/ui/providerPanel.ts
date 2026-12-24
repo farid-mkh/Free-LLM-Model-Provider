@@ -106,115 +106,130 @@ function escapeHtml(text: string): string {
 
 export function renderPanel(registry: ProviderRegistry, cspSource: string): string {
   const nonce = randomBytes(16).toString('base64');
-  const cards = registry.adapters.map(adapter => `<section class="card" data-provider="${escapeHtml(adapter.id)}" aria-label="${escapeHtml(adapter.label)}">
-    <div class="card-head"><h2>${escapeHtml(adapter.label)}</h2><span class="badge" data-role="status">Checking…</span></div>
-    <p class="note">${escapeHtml(adapter.status)}</p>
-    <p class="key-state" data-role="key-state">Checking key…</p>
-    <div class="key-row"><input type="password" data-role="key" aria-label="${escapeHtml(adapter.label)} API key" placeholder="${adapter.requiresKey ? 'Paste API key' : 'Optional API key'}" autocomplete="off" spellcheck="false" />
-    <button data-action="save" type="button">Save key</button><button data-action="remove" type="button">Remove key</button></div>
-    <div class="models" data-role="models"></div>
-  </section>`).join('');
+  const providerOptions = registry.adapters.map(adapter => `<option value="${escapeHtml(adapter.id)}">${escapeHtml(adapter.label)}</option>`).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
-    <style>
-      :root { color-scheme: light dark; }
-      body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); margin: 0; padding: 28px; }
-      main { max-width: 1040px; margin: auto; }
-      h1 { font-size: 1.65rem; margin: 0 0 8px; } h2 { font-size: 1.1rem; margin: 0; }
-      p { line-height: 1.5; } .intro { color: var(--vscode-descriptionForeground); margin: 0 0 20px; }
-      .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-      .autocomplete { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0 6px; } .autocomplete select { min-width: 220px; padding: 6px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); } .autocomplete-note { color: var(--vscode-descriptionForeground); font-size: .85rem; margin: 0 0 16px; }
-      .priority-list { list-style: none; padding: 0; margin: 8px 0 16px; max-width: 700px; } .priority-list li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--vscode-panel-border); } .priority-list span { flex: 1; } .priority-list button { min-width: 34px; }
-      .summary { font-weight: 600; } .fallback { display: flex; align-items: center; gap: 8px; font-weight: 600; } .fallback input { flex: 0 0 auto; } .fallback-note { color: var(--vscode-descriptionForeground); font-size: .85rem; margin: 4px 0 16px; } #notice { min-height: 1.4em; color: var(--vscode-descriptionForeground); }
-      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
-      .card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 18px; background: var(--vscode-editorWidget-background); }
-      .card-head { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
-      .badge { font-size: .8rem; border: 1px solid var(--vscode-panel-border); border-radius: 12px; padding: 3px 8px; max-width: 58%; }
-      .badge.good { color: var(--vscode-terminal-ansiGreen); } .badge.warn { color: var(--vscode-editorWarning-foreground); }
-      .note, .key-state, .models { color: var(--vscode-descriptionForeground); font-size: .9rem; }
-      .note { min-height: 2.8em; margin: 10px 0; } .key-state { margin: 8px 0; }
-      .key-row { display: flex; flex-wrap: wrap; gap: 7px; }
-      input { flex: 1 1 180px; min-width: 0; padding: 7px 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 3px; }
-      button { padding: 7px 10px; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; border-radius: 3px; }
-      button:hover { background: var(--vscode-button-hoverBackground); } button:disabled { opacity: .6; cursor: wait; }
-      button[data-action="remove"] { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-      .models { margin-top: 12px; overflow-wrap: anywhere; } .models strong { color: var(--vscode-foreground); }
-      footer { color: var(--vscode-descriptionForeground); margin-top: 20px; font-size: .85rem; }
-    </style></head><body><main><h1>Free LLM Providers</h1>
-    <p class="intro">Add provider keys, check free model availability, then select a verified model in VS Code Chat or Agent. Keys stay in VS Code SecretStorage and are never shown again here.</p>
-    <div class="toolbar"><button id="refresh" type="button">Refresh models</button><span class="summary" id="summary" aria-live="polite">Checking providers…</span></div>
-    <label class="fallback"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
-    <p class="fallback-note">On by default for Chat and ghost text. Switches only before any answer or tool call appears. Never uses paid models.</p>
-    <h2>Fallback priority</h2><p class="fallback-note">The model you select in Chat or for autocomplete is tried first. Use these arrows to order the alternatives.</p><ol id="priority-list" class="priority-list"></ol>
-    <div class="autocomplete"><label for="autocomplete-model">Inline autocomplete model</label><select id="autocomplete-model"><option value="">Choose a verified free model</option></select><label><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label></div>
-    <p class="autocomplete-note">Off until you select a model. Sends nearby code to that provider after a short typing pause. Uses your free model quota.</p>
-    <div id="notice" role="status" aria-live="polite"></div><div class="grid">${cards}</div>
-    <footer>Only live models with verified zero pricing appear in the model picker. A saved key does not guarantee free access. Open Chat → Manage Language Models to change picker visibility.</footer>
-    </main><script nonce="${nonce}">
-      const vscode = acquireVsCodeApi();
-      const cards = [...document.querySelectorAll('[data-provider]')];
-      const refresh = document.getElementById('refresh');
-      const notice = document.getElementById('notice');
-      const summary = document.getElementById('summary');
-      const fallback = document.getElementById('fallback');
-      const priorityList = document.getElementById('priority-list');
-      const autocompleteModel = document.getElementById('autocomplete-model');
-      const autocompleteEnabled = document.getElementById('autocomplete-enabled');
-      function updateAutocomplete() { vscode.postMessage({ type: 'autocomplete', enabled: autocompleteEnabled.checked, modelId: autocompleteModel.value }); }
-      autocompleteModel.addEventListener('change', updateAutocomplete);
-      autocompleteEnabled.addEventListener('change', updateAutocomplete);
-      fallback.addEventListener('change', () => vscode.postMessage({ type: 'fallback', enabled: fallback.checked }));
-      function busy(value) { document.querySelectorAll('button').forEach(button => button.disabled = value); }
-      refresh.addEventListener('click', () => { busy(true); vscode.postMessage({ type: 'refresh' }); });
-      cards.forEach(card => {
-        const input = card.querySelector('[data-role="key"]');
-        card.querySelector('[data-action="save"]').addEventListener('click', () => {
-          const key = input.value.trim();
-          if (!key) { notice.textContent = 'Enter an API key first.'; input.focus(); return; }
-          input.value = ''; busy(true); vscode.postMessage({ type: 'save', provider: card.dataset.provider, key });
-        });
-        card.querySelector('[data-action="remove"]').addEventListener('click', () => {
-          input.value = ''; busy(true); vscode.postMessage({ type: 'remove', provider: card.dataset.provider });
-        });
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); margin: 0; padding: 26px; }
+    main { max-width: 860px; margin: auto; } h1 { margin: 0 0 8px; font-size: 1.6rem; } h2 { font-size: 1.1rem; margin: 22px 0 8px; }
+    p { line-height: 1.5; } .muted { color: var(--vscode-descriptionForeground); }
+    .toolbar, .row, .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .toolbar { justify-content: space-between; margin: 12px 0; } .tabs { border-bottom: 1px solid var(--vscode-panel-border); margin: 14px 0 20px; }
+    .tabs button { background: transparent; color: var(--vscode-foreground); border-radius: 0; border-bottom: 2px solid transparent; }
+    .tabs button[aria-selected="true"] { border-bottom-color: var(--vscode-focusBorder); font-weight: 700; }
+    [role="tabpanel"][hidden] { display: none; } .card { border: 1px solid var(--vscode-panel-border); border-radius: 7px; padding: 18px; background: var(--vscode-editorWidget-background); }
+    label { font-weight: 600; } .stack { display: grid; gap: 8px; max-width: 630px; }
+    input[type="password"], select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 3px; padding: 7px; }
+    input[type="password"] { flex: 1 1 220px; min-width: 0; } select { min-width: 230px; max-width: 100%; }
+    button { padding: 7px 11px; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; border-radius: 3px; }
+    button:hover { background: var(--vscode-button-hoverBackground); } button:disabled { opacity: .55; cursor: wait; }
+    #remove-key { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+    #notice { min-height: 1.5em; color: var(--vscode-descriptionForeground); }
+    .status-list, .priority-list { list-style: none; padding: 0; margin: 8px 0; }
+    .status-list li, .priority-list li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding: 8px 0; }
+    .status-list strong { min-width: 110px; } .priority-list span { flex: 1; } .priority-list button { min-width: 32px; }
+    .status-list small { color: var(--vscode-descriptionForeground); } .switch { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
+    footer { margin-top: 20px; font-size: .85rem; color: var(--vscode-descriptionForeground); }
+  </style></head><body><main>
+    <h1>Free LLM Providers</h1><p class="muted">Manage keys and choose how verified free models are used in Chat and inline autocomplete.</p>
+    <div class="toolbar"><span id="summary" aria-live="polite">Checking providers…</span><button id="refresh" type="button">Refresh models</button></div>
+    <div class="tabs" role="tablist" aria-label="Provider settings">
+      <button id="tab-keys" role="tab" aria-selected="true" aria-controls="panel-keys" type="button">API Keys</button>
+      <button id="tab-order" role="tab" aria-selected="false" aria-controls="panel-order" type="button">Model Order</button>
+    </div>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section id="panel-keys" role="tabpanel" aria-labelledby="tab-keys" class="card">
+      <div class="stack"><label for="provider">Provider</label><select id="provider">${providerOptions}</select>
+      <span id="key-state" class="muted">Checking key…</span><span id="provider-note" class="muted"></span>
+      <label for="key">API key</label></div>
+      <div class="row"><input id="key" type="password" placeholder="Paste one provider API key" autocomplete="off" spellcheck="false" />
+      <button id="save-key" type="button">Save key</button><button id="remove-key" type="button">Remove key</button></div>
+      <h2>Provider status</h2><ul id="status-list" class="status-list"></ul>
+    </section>
+    <section id="panel-order" role="tabpanel" aria-labelledby="tab-order" class="card" hidden>
+      <h2>Inline autocomplete</h2><div class="stack"><label for="autocomplete-model">First model</label>
+      <select id="autocomplete-model"><option value="">Choose a verified free model</option></select></div>
+      <label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
+      <p class="muted">Autocomplete always tries the verified free alternatives below if the first model is rate limited before any suggestion appears.</p>
+      <h2>Alternative model priority</h2><p class="muted">Move models up or down. The first autocomplete model stays first; these are tried in order after it.</p>
+      <ol id="priority-list" class="priority-list"></ol>
+      <h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
+      <p class="muted">On by default for Chat. Switching stops after text or a tool call appears. Paid models are never selected.</p>
+    </section>
+    <footer>Keys are stored in VS Code SecretStorage and never shown again. Only verified zero-price models appear. Open Chat → Manage Language Models to control picker visibility.</footer>
+  </main><script nonce="${nonce}">
+    const vscode = acquireVsCodeApi();
+    const byId = id => document.getElementById(id);
+    const providerSelect = byId('provider'), keyInput = byId('key'), notice = byId('notice');
+    const firstModel = byId('autocomplete-model'), autocompleteEnabled = byId('autocomplete-enabled');
+    const fallback = byId('fallback'), priorityList = byId('priority-list');
+    let state = null;
+    function setTab(name) {
+      for (const id of ['keys', 'order']) {
+        byId('tab-' + id).setAttribute('aria-selected', String(id === name));
+        byId('panel-' + id).hidden = id !== name;
+      }
+    }
+    byId('tab-keys').addEventListener('click', () => setTab('keys'));
+    byId('tab-order').addEventListener('click', () => setTab('order'));
+    function busy(value) { for (const button of document.querySelectorAll('button:not([role="tab"])')) button.disabled = value; }
+    byId('refresh').addEventListener('click', () => { busy(true); vscode.postMessage({ type: 'refresh' }); });
+    byId('save-key').addEventListener('click', () => {
+      const key = keyInput.value.trim(); if (!key) { notice.textContent = 'Enter an API key first.'; keyInput.focus(); return; }
+      keyInput.value = ''; busy(true); vscode.postMessage({ type: 'save', provider: providerSelect.value, key });
+    });
+    byId('remove-key').addEventListener('click', () => { keyInput.value = ''; busy(true); vscode.postMessage({ type: 'remove', provider: providerSelect.value }); });
+    function showProvider() {
+      const item = state?.providers.find(p => p.id === providerSelect.value); if (!item) return;
+      byId('key-state').textContent = item.hasKey ? 'API key saved' : (item.requiresKey ? 'API key required' : 'Key optional; anonymous access may work');
+      byId('provider-note').textContent = item.note + ' ' + item.status;
+    }
+    providerSelect.addEventListener('change', () => { keyInput.value = ''; showProvider(); });
+    function updateAutocomplete() { vscode.postMessage({ type: 'autocomplete', enabled: autocompleteEnabled.checked, modelId: firstModel.value }); }
+    firstModel.addEventListener('change', updateAutocomplete);
+    autocompleteEnabled.addEventListener('change', updateAutocomplete);
+    fallback.addEventListener('change', () => vscode.postMessage({ type: 'fallback', enabled: fallback.checked }));
+    window.addEventListener('message', event => {
+      const message = event.data;
+      if (message.type === 'notice') { notice.textContent = message.text; busy(false); return; }
+      if (message.type === 'loading') { byId('summary').textContent = 'Checking live provider catalogs…'; busy(true); return; }
+      if (message.type !== 'state') return;
+      state = message;
+      byId('summary').textContent = message.total + ' verified free model' + (message.total === 1 ? '' : 's') + ' available';
+      showProvider();
+      const statuses = byId('status-list'); statuses.replaceChildren();
+      for (const item of message.providers) {
+        const row = document.createElement('li'), name = document.createElement('strong'), detail = document.createElement('small');
+        name.textContent = item.label; detail.textContent = item.status + (item.hasKey ? ' · key saved' : '');
+        row.append(name, detail); statuses.append(row);
+      }
+      firstModel.replaceChildren();
+      const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'Choose a verified free model'; firstModel.append(placeholder);
+      for (const item of message.autocompleteModels) {
+        const option = document.createElement('option'); option.value = item.id; option.textContent = item.name + ' (' + item.provider + ')'; firstModel.append(option);
+      }
+      firstModel.value = message.autocompleteModel; autocompleteEnabled.checked = message.autocompleteEnabled && !!message.autocompleteModel;
+      fallback.checked = message.fallbackEnabled;
+      const alternatives = message.autocompleteModels.filter(item => item.id !== message.autocompleteModel);
+      priorityList.replaceChildren();
+      alternatives.forEach((item, index) => {
+        const row = document.createElement('li'), name = document.createElement('span'); name.textContent = (index + 1) + '. ' + item.name + ' (' + item.provider + ')';
+        const up = document.createElement('button'), down = document.createElement('button');
+        up.type = down.type = 'button'; up.textContent = '↑'; down.textContent = '↓';
+        up.title = 'Move up'; down.title = 'Move down'; up.setAttribute('aria-label', 'Move ' + item.name + ' up'); down.setAttribute('aria-label', 'Move ' + item.name + ' down');
+        up.disabled = index === 0; down.disabled = index === alternatives.length - 1;
+        const move = target => {
+          const order = alternatives.map(model => model.id); [order[index], order[target]] = [order[target], order[index]];
+          if (message.autocompleteModel) order.unshift(message.autocompleteModel);
+          vscode.postMessage({ type: 'priority', order });
+        };
+        up.addEventListener('click', () => move(index - 1)); down.addEventListener('click', () => move(index + 1));
+        row.append(name, up, down); priorityList.append(row);
       });
-      window.addEventListener('message', event => {
-        const message = event.data;
-        if (message.type === 'notice') { notice.textContent = message.text; busy(false); return; }
-        if (message.type === 'loading') { summary.textContent = 'Checking live provider catalogs…'; busy(true); return; }
-        if (message.type !== 'state') return;
-        fallback.checked = message.fallbackEnabled;
-        autocompleteModel.replaceChildren();
-        const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'Choose a verified free model'; autocompleteModel.append(placeholder);
-        for (const model of message.autocompleteModels) { const option = document.createElement('option'); option.value = model.id; option.textContent = model.name + ' (' + model.provider + ')'; autocompleteModel.append(option); }
-        priorityList.replaceChildren();
-        message.autocompleteModels.forEach((model, index) => {
-          const row = document.createElement('li');
-          const name = document.createElement('span'); name.textContent = (index + 1) + '. ' + model.name + ' (' + model.provider + ')';
-          const up = document.createElement('button'); up.type = 'button'; up.textContent = '↑'; up.title = 'Move up'; up.setAttribute('aria-label', 'Move ' + model.name + ' up'); up.disabled = index === 0;
-          const down = document.createElement('button'); down.type = 'button'; down.textContent = '↓'; down.title = 'Move down'; down.setAttribute('aria-label', 'Move ' + model.name + ' down'); down.disabled = index === message.autocompleteModels.length - 1;
-          const move = target => { const order = message.autocompleteModels.map(item => item.id); [order[index], order[target]] = [order[target], order[index]]; vscode.postMessage({ type: 'priority', order }); };
-          up.addEventListener('click', () => move(index - 1)); down.addEventListener('click', () => move(index + 1));
-          row.append(name, up, down); priorityList.append(row);
-        });
-        autocompleteModel.value = message.autocompleteModel;
-        autocompleteEnabled.checked = message.autocompleteEnabled && !!message.autocompleteModel;
-        summary.textContent = message.total + ' verified free model' + (message.total === 1 ? '' : 's') + ' available';
-        for (const provider of message.providers) {
-          const card = cards.find(c => c.dataset.provider === provider.id); if (!card) continue;
-          const badge = card.querySelector('[data-role="status"]');
-          badge.textContent = provider.status;
-          badge.className = 'badge ' + (provider.models.length ? 'good' : 'warn');
-          card.querySelector('[data-role="key-state"]').textContent = provider.hasKey ? 'API key saved' : (provider.requiresKey ? 'API key required' : 'Using anonymous access');
-          const list = card.querySelector('[data-role="models"]');
-          list.replaceChildren();
-          if (provider.models.length) {
-            const heading = document.createElement('strong'); heading.textContent = 'Available models: ';
-            const names = document.createElement('span'); names.textContent = provider.models.slice(0, 8).join(', ') + (provider.models.length > 8 ? ' +' + (provider.models.length - 8) + ' more' : '');
-            list.append(heading, names);
-          } else list.textContent = 'No verified free models available.';
-        }
-        busy(false);
-      });
-      vscode.postMessage({ type: 'ready' });
-    </script></body></html>`;
+      if (!alternatives.length) { const row = document.createElement('li'); row.textContent = 'No other verified free model is available for fallback.'; priorityList.append(row); }
+      busy(false);
+    });
+    vscode.postMessage({ type: 'ready' });
+  </script></body></html>`;
 }

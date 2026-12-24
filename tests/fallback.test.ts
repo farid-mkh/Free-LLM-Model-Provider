@@ -23,7 +23,7 @@ function setup(enabled: boolean, firstStream: (emit: (part: { text?: string }) =
   (provider as any).models = new Map([[first.id, first], [second.id, second]]);
   const report = vi.fn();
   const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as any;
-  const run = () => provider.provideLanguageModelChatResponse({ id: first.id } as any, [], { toolMode: 1 }, { report }, token);
+  const run = (autocomplete = false) => provider.provideLanguageModelChatResponse({ id: first.id } as any, [], { toolMode: 1, modelOptions: { freeLlmAutocomplete: autocomplete } }, { report }, token);
   return { run, report, secondStream, adapters };
 }
 describe('automatic free fallback', () => {
@@ -32,6 +32,11 @@ describe('automatic free fallback', () => {
     await s.run();
     expect(s.secondStream).toHaveBeenCalledOnce();
     expect(s.report.mock.calls.map(c => c[0].value)).toEqual(['fallback']);
+  });
+  it('always switches for autocomplete even when Chat fallback is disabled', async () => {
+    const s = setup(false, async () => { throw new ProviderError('rate_limit', 'quota'); });
+    await s.run(true);
+    expect(s.secondStream).toHaveBeenCalledOnce();
   });
   it('does not switch when disabled', async () => {
     const s = setup(false, async () => { throw new ProviderError('rate_limit', 'quota'); });
