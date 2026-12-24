@@ -4,10 +4,10 @@ Use verified free third-party models in VS Code's built-in Chat and Agent model 
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.5.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.6.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.5.vsix
+   code --install-extension free-llm-model-provider-0.2.6.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.

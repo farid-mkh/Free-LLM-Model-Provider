@@ -22,3 +22,12 @@ it('saves a complete reordered list and makes its top model the autocomplete pri
   const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
   expect(state?.autocompleteModels.map((model: { id: string }) => model.id)).toEqual(['c', 'a', 'b']);
 });
+
+it('accepts a reordered subset when the live catalog changes', async () => {
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any);
+  panel.show();
+  receive?.({ type: 'priority', order: ['b', 'a'] });
+  await (panel as any).queue;
+  expect(values.modelPriority).toEqual(['b', 'a', 'c']);
+  expect(values.autocompleteModel).toBe('b');
+});

@@ -19,8 +19,10 @@ describe('provider setup panel', () => {
     expect(html).toContain('Model priority');
     expect(html).toContain('priority-list');
     expect(html).toContain('row.draggable = true');
+    expect(html).toContain('Saving model order…');
+    expect(html).toContain('Model order saved.');
     expect(html).toContain('******** (saved; type to replace)');
-    expect(html).toContain('const orderedModels = message.autocompleteModels');
+    expect(html).toContain('renderPriority(message.autocompleteModels)');
     expect(html.indexOf('id="autocomplete-controls"')).toBeLessThan(html.indexOf('class="tabs"'));
     expect(html).toContain('id="show-copilot"');
     expect(html.indexOf('<h2>Chat fallback</h2>')).toBeLessThan(html.indexOf('class="tabs"'));

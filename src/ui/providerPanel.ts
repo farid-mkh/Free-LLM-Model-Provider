@@ -64,12 +64,14 @@ export class ProviderPanel implements vscode.Disposable {
     }
     if (message.type === 'priority') {
       if (!Array.isArray(message.order) || !message.order.every(id => typeof id === 'string')) return;
-      const available = new Set(this.models.list().map(model => model.id));
-      if (message.order.length !== available.size || new Set(message.order).size !== available.size || message.order.some(id => !available.has(id))) return;
+      const available = this.models.list().map(model => model.id);
+      const requested = [...new Set(message.order)].filter(id => available.includes(id));
+      if (!requested.length) { await this.panel?.webview.postMessage({ type: 'notice', text: 'No verified models are available to reorder. Refresh models and try again.' }); await this.publish(); return; }
+      const order = [...requested, ...available.filter(id => !requested.includes(id))];
       const config = vscode.workspace.getConfiguration('freeLlm');
-      await config.update('modelPriority', message.order, vscode.ConfigurationTarget.Global);
-      if (message.order[0] && config.get<string>('autocompleteModel', '') !== message.order[0]) {
-        await config.update('autocompleteModel', message.order[0], vscode.ConfigurationTarget.Global);
+      await config.update('modelPriority', order, vscode.ConfigurationTarget.Global);
+      if (order[0] && config.get<string>('autocompleteModel', '') !== order[0]) {
+        await config.update('autocompleteModel', order[0], vscode.ConfigurationTarget.Global);
       }
       await this.publish();
       return;
@@ -216,6 +218,45 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
     autocompleteEnabled.addEventListener('change', updateAutocomplete);
     fallback.addEventListener('change', () => vscode.postMessage({ type: 'fallback', enabled: fallback.checked }));
     showCopilot.addEventListener('change', () => vscode.postMessage({ type: 'copilot', enabled: showCopilot.checked }));
+    function submitOrder(order) {
+      if (!state || order.length < 2) return;
+      const lookup = new Map(state.autocompleteModels.map(model => [model.id, model]));
+      state.autocompleteModels = order.map(id => lookup.get(id)).filter(Boolean);
+      state.autocompleteModel = order[0];
+      firstModel.value = order[0];
+      renderPriority(state.autocompleteModels);
+      notice.textContent = 'Saving model order…';
+      vscode.postMessage({ type: 'priority', order });
+    }
+    function renderPriority(models) {
+      priorityList.replaceChildren();
+      models.forEach((item, index) => {
+        const row = document.createElement('li'), name = document.createElement('span');
+        row.draggable = true; row.dataset.modelId = item.id; row.title = 'Drag to reorder';
+        name.textContent = (index + 1) + '. ' + item.name + ' (' + item.provider + ')';
+        const up = document.createElement('button'), down = document.createElement('button');
+        up.type = down.type = 'button'; up.textContent = '↑'; down.textContent = '↓';
+        up.title = 'Move up'; down.title = 'Move down';
+        up.setAttribute('aria-label', 'Move ' + item.name + ' up');
+        down.setAttribute('aria-label', 'Move ' + item.name + ' down');
+        up.disabled = index === 0; down.disabled = index === models.length - 1;
+        const move = target => { const order = models.map(model => model.id); [order[index], order[target]] = [order[target], order[index]]; submitOrder(order); };
+        up.addEventListener('click', () => move(index - 1)); down.addEventListener('click', () => move(index + 1));
+        row.addEventListener('dragstart', event => { row.classList.add('dragging'); event.dataTransfer.setData('text/plain', item.id); event.dataTransfer.effectAllowed = 'move'; });
+        row.addEventListener('dragend', () => row.classList.remove('dragging'));
+        row.addEventListener('dragover', event => { event.preventDefault(); row.classList.add('drop-target'); event.dataTransfer.dropEffect = 'move'; });
+        row.addEventListener('dragleave', () => row.classList.remove('drop-target'));
+        row.addEventListener('drop', event => {
+          event.preventDefault(); row.classList.remove('drop-target');
+          const source = models.findIndex(model => model.id === event.dataTransfer.getData('text/plain'));
+          if (source < 0 || source === index) return;
+          const order = models.map(model => model.id), dragged = order.splice(source, 1)[0];
+          order.splice(index, 0, dragged); submitOrder(order);
+        });
+        row.append(name, up, down); priorityList.append(row);
+      });
+      if (models.length < 2) { const row = document.createElement('li'); row.textContent = models.length ? 'Add another verified free model to set fallback priority.' : 'No verified free models are available to order.'; priorityList.append(row); }
+    }
     window.addEventListener('message', event => {
       const message = event.data;
       if (message.type === 'notice') { notice.textContent = message.text; busy(false); return; }
@@ -237,33 +278,8 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
       }
       firstModel.value = message.autocompleteModel; autocompleteEnabled.checked = message.autocompleteEnabled && !!message.autocompleteModel;
       fallback.checked = message.fallbackEnabled; showCopilot.checked = message.showInCopilot;
-      const orderedModels = message.autocompleteModels;
-      priorityList.replaceChildren();
-      orderedModels.forEach((item, index) => {
-        const row = document.createElement('li'), name = document.createElement('span'); row.draggable = true; row.dataset.modelId = item.id; row.title = 'Drag to reorder'; name.textContent = (index + 1) + '. ' + item.name + ' (' + item.provider + ')';
-        const up = document.createElement('button'), down = document.createElement('button');
-        up.type = down.type = 'button'; up.textContent = '↑'; down.textContent = '↓';
-        up.title = 'Move up'; down.title = 'Move down'; up.setAttribute('aria-label', 'Move ' + item.name + ' up'); down.setAttribute('aria-label', 'Move ' + item.name + ' down');
-        up.disabled = index === 0; down.disabled = index === orderedModels.length - 1;
-        const move = target => {
-          const order = orderedModels.map(model => model.id); [order[index], order[target]] = [order[target], order[index]];
-          vscode.postMessage({ type: 'priority', order });
-        };
-        up.addEventListener('click', () => move(index - 1)); down.addEventListener('click', () => move(index + 1));
-        row.addEventListener('dragstart', event => { row.classList.add('dragging'); event.dataTransfer.setData('text/plain', item.id); event.dataTransfer.effectAllowed = 'move'; });
-        row.addEventListener('dragend', () => row.classList.remove('dragging'));
-        row.addEventListener('dragover', event => { event.preventDefault(); row.classList.add('drop-target'); event.dataTransfer.dropEffect = 'move'; });
-        row.addEventListener('dragleave', () => row.classList.remove('drop-target'));
-        row.addEventListener('drop', event => {
-          event.preventDefault(); row.classList.remove('drop-target'); const dragged = event.dataTransfer.getData('text/plain');
-          const source = orderedModels.findIndex(model => model.id === dragged);
-          if (source < 0 || source === index) return;
-          const order = orderedModels.map(model => model.id); order.splice(source, 1); order.splice(index, 0, dragged);
-          vscode.postMessage({ type: 'priority', order });
-        });
-        row.append(name, up, down); priorityList.append(row);
-      });
-      if (orderedModels.length < 2) { const row = document.createElement('li'); row.textContent = orderedModels.length ? 'Add another verified free model to set fallback priority.' : 'No verified free models are available to order.'; priorityList.append(row); }
+      renderPriority(message.autocompleteModels);
+      if (notice.textContent === 'Saving model order…') notice.textContent = 'Model order saved.';
       busy(false);
     });
     vscode.postMessage({ type: 'ready' });
