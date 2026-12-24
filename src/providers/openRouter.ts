@@ -11,5 +11,5 @@ export class OpenRouterAdapter implements ProviderAdapter {
     return result.data.filter((m: any) => typeof m.id === 'string' && m.id.endsWith(':free') && freePrice(m.pricing) && m.architecture?.output_modalities?.includes('text'))
       .map((m: any): Model => ({ id: `openrouter:${m.id}`, provider: 'openrouter', remoteId: m.id, name: m.name || m.id, maxInputTokens: Math.max(1, Number(m.context_length) || 8192), maxOutputTokens: Math.max(1, Number(m.top_provider?.max_completion_tokens) || 4096), tools: Array.isArray(m.supported_parameters) && m.supported_parameters.includes('tools'), detail: 'OpenRouter free variant · rate limited' }));
   }
-  stream: ProviderAdapter['stream'] = (model, messages, tools, choice, key, signal, emit) => streamChat('https://openrouter.ai/api/v1/chat/completions', model, messages, tools, choice, key, signal, emit);
+  stream: ProviderAdapter['stream'] = (model, messages, tools, choice, key, signal, emit, maxOutputTokens) => streamChat('https://openrouter.ai/api/v1/chat/completions', model, messages, tools, choice, key, signal, emit, maxOutputTokens);
 }

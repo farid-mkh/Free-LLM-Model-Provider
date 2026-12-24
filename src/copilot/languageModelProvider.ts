@@ -94,10 +94,12 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
           continue;
         }
         if (index > 0) vscode.window.showInformationMessage(`Free LLM: rate limit reached; using ${verified.name} (${adapter.label}) for this request.`);
+        const requestedLimit = options.modelOptions?.maxOutputTokens;
+        const maxOutputTokens = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, verified.maxOutputTokens) : undefined;
         await adapter.stream(verified, input, tools, choice, key, timed.signal, part => {
           if (part.text) { emitted = true; progress.report(new vscode.LanguageModelTextPart(part.text)); }
           if (part.call) { emitted = true; progress.report(new vscode.LanguageModelToolCallPart(part.call.id, part.call.name, part.call.input)); }
-        });
+        }, maxOutputTokens);
         return;
       } catch (error) {
         if (timed.signal.aborted) throw new ProviderError(token.isCancellationRequested ? 'cancelled' : 'timeout', token.isCancellationRequested ? 'Request cancelled.' : 'Provider request timed out.');

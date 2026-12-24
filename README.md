@@ -1,13 +1,13 @@
 # Free LLM Model Provider
 
-Use verified free third-party models in VS Code's built-in Chat and Agent model picker. The extension adds models to VS Code; it does not add a separate chat interface. It requires VS Code 1.150 or newer.
+Use verified free third-party models in VS Code's built-in Chat and Agent model picker, with optional inline code suggestions. The extension adds models to VS Code; it does not add a separate chat interface. It requires VS Code 1.150 or newer.
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.1.3.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.0.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.1.3.vsix
+   code --install-extension free-llm-model-provider-0.2.0.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
@@ -24,6 +24,10 @@ An active GitHub Copilot setup and your organization's model policy may affect w
 - **Free LLM: Test Model** sends “Reply with OK.” to the selected model and shows the beginning of its response.
 
 To enable rate-limit fallback, switch on **Automatically try another verified free model on rate limits** in the provider panel. It is off by default. Fallback happens only before any response or tool call is emitted, and every candidate is checked again for zero pricing. If no compatible verified model is available, the request fails with a rate-limit error.
+
+## Inline autocomplete
+
+Open **Free LLM: Open Providers**, choose an **Inline autocomplete model**, then turn on **Enable ghost-text suggestions**. Suggestions appear after a short typing pause in file editors and can be accepted with Tab. Autocomplete is off until you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model disappears from the verified free list, suggestions stop. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
 
 To adjust network timeouts, set **Free LLM Model Provider: Request Timeout Ms** in VS Code Settings. The default is 60 seconds.
 

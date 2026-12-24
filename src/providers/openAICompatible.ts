@@ -60,9 +60,9 @@ export class ChatSseParser {
     }
   }
 }
-export async function streamChat(url: string, model: Model, messages: ChatMessage[], tools: object[], toolChoice: 'auto' | 'required' | undefined, key: string | undefined, signal: AbortSignal, emit: (part: { text?: string; call?: { id: string; name: string; input: object } }) => void) {
+export async function streamChat(url: string, model: Model, messages: ChatMessage[], tools: object[], toolChoice: 'auto' | 'required' | undefined, key: string | undefined, signal: AbortSignal, emit: (part: { text?: string; call?: { id: string; name: string; input: object } }) => void, maxOutputTokens?: number) {
   let response: Response;
-  try { response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ model: model.remoteId, messages, stream: true, ...(tools.length ? { tools, tool_choice: toolChoice ?? 'auto' } : {}) }), signal }); }
+  try { response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ model: model.remoteId, messages, stream: true, ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}), ...(tools.length ? { tools, tool_choice: toolChoice ?? 'auto' } : {}) }), signal }); }
   catch (e) { throw transportError(e); }
   if (!response.ok) throw httpError(response);
   if (!response.body) throw new ProviderError('protocol', 'Provider returned no stream.');

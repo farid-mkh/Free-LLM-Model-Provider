@@ -5,6 +5,7 @@ import { FreeLanguageModelProvider } from './copilot/languageModelProvider';
 import { testModel } from './services/modelHealthCheck';
 import { ProviderError } from './types';
 import { ProviderPanel } from './ui/providerPanel';
+import { FreeInlineCompletionProvider } from './autocomplete/inlineCompletionProvider';
 
 export async function activate(context: vscode.ExtensionContext) {
   const registry = new ProviderRegistry(), credentials = new CredentialManager(context.secrets);
@@ -16,7 +17,7 @@ export async function activate(context: vscode.ExtensionContext) {
   statusBar.tooltip = 'Open Free LLM provider setup and status';
   const updateCount = () => { statusBar.text = `$(sparkle) Free LLM: ${provider.list().length}`; };
   updateCount(); statusBar.show();
-  context.subscriptions.push(provider, panel, statusBar, provider.onDidChangeLanguageModelChatInformation(updateCount), vscode.lm.registerLanguageModelChatProvider('free-llm', provider));
+  context.subscriptions.push(provider, panel, statusBar, provider.onDidChangeLanguageModelChatInformation(updateCount), vscode.lm.registerLanguageModelChatProvider('free-llm', provider), vscode.languages.registerInlineCompletionItemProvider({ scheme: 'file' }, new FreeInlineCompletionProvider(provider)));
   context.subscriptions.push(
     vscode.commands.registerCommand('freeLlm.openProviders', () => panel.show()),
     vscode.commands.registerCommand('freeLlm.configureProvider', () => panel.show()),
