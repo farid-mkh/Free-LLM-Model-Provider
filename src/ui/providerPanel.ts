@@ -47,8 +47,8 @@ export class ProviderPanel implements vscode.Disposable {
       if (typeof message.enabled !== 'boolean' || typeof message.modelId !== 'string') return;
       const valid = this.models.list().some(model => model.id === message.modelId);
       const config = vscode.workspace.getConfiguration('freeLlm');
-      const savedModel = config.get<string>('autocompleteModel', '');
-      if (message.enabled && !valid && (!message.modelId || message.modelId !== savedModel)) { await this.panel?.webview.postMessage({ type: 'notice', text: 'Choose a verified free model before enabling autocomplete.' }); await this.publish(); return; }
+      // Persist the user's toggle even before a model is available. Inference still requires a verified model.
+      await config.update('autocompleteEnabled', message.enabled, vscode.ConfigurationTarget.Global);
       if (valid || !message.modelId) await config.update('autocompleteModel', message.modelId, vscode.ConfigurationTarget.Global);
       if (valid) {
         const ordered = [message.modelId, ...this.models.list().map(model => model.id).filter(id => id !== message.modelId)];
@@ -59,7 +59,6 @@ export class ProviderPanel implements vscode.Disposable {
         }));
         await config.update('modelPriority', ordered, vscode.ConfigurationTarget.Global);
       }
-      await config.update('autocompleteEnabled', message.enabled, vscode.ConfigurationTarget.Global);
       await this.publish();
       return;
     }
@@ -281,7 +280,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
         const unavailable = document.createElement('option'); unavailable.value = message.autocompleteModel; unavailable.textContent = message.autocompleteModel + ' (temporarily unavailable)'; firstModel.append(unavailable);
       }
       firstModel.value = message.autocompleteModel; autocompleteEnabled.checked = message.autocompleteEnabled;
-      byId('autocomplete-status').textContent = message.autocompleteModel && !message.autocompleteModelAvailable ? 'Selected model is unavailable right now. Autocomplete will resume when it is verified free again.' : '';
+      byId('autocomplete-status').textContent = message.autocompleteModel && !message.autocompleteModelAvailable ? 'Selected model is unavailable right now. Autocomplete will resume when it is verified free again.' : (message.autocompleteEnabled && !message.autocompleteModel ? 'Enabled. Choose a verified free first model to receive suggestions.' : '');
       fallback.checked = message.fallbackEnabled; showCopilot.checked = message.showInCopilot;
       renderPriority(message.autocompleteModels);
       if (notice.textContent === 'Saving model order…') notice.textContent = 'Model order saved.';

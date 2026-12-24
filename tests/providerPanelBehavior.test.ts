@@ -49,3 +49,16 @@ it('keeps the autocomplete toggle enabled when its saved model is temporarily un
   expect(values.autocompleteEnabled).toBe(true);
   expect(values.autocompleteModel).toBe('a');
 });
+
+it('persists autocomplete enabled even when no first model has been selected', async () => {
+  values.autocompleteModel = ''; values.autocompleteEnabled = false;
+  postMessage.mockClear();
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any);
+  panel.show();
+  receive?.({ type: 'autocomplete', enabled: true, modelId: '' });
+  await (panel as any).queue;
+  expect(values.autocompleteEnabled).toBe(true);
+  const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
+  expect(state?.autocompleteEnabled).toBe(true);
+  expect(state?.autocompleteModel).toBe('');
+});
