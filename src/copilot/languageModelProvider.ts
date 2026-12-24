@@ -33,11 +33,16 @@ function timedSignal(token: vscode.CancellationToken, timeoutMs: number) {
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   return { signal: controller.signal, dispose: () => { clearTimeout(timeout); subscription.dispose(); } };
 }
+export function orderFallbackModels(models: Model[], priority: readonly string[]): Model[] {
+  const rank = new Map(priority.map((id, index) => [id, index]));
+  return models.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => item.model);
+}
+
 export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvider {
   private models = new Map<string, Model>();
   private readonly change = new vscode.EventEmitter<void>();
   readonly onDidChangeLanguageModelChatInformation = this.change.event;
-  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number, private readonly fallbackEnabled: () => boolean = () => false) {}
+  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number, private readonly fallbackEnabled: () => boolean = () => true, private readonly modelPriority: () => string[] = () => []) {}
   async refresh(): Promise<Record<string, string>> {
     const discovered = new Map<string, Model>();
     const statuses: Record<string, string> = {};
@@ -66,7 +71,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     const input = convertMessages(messages, typeof options.modelOptions?.systemPrompt === 'string' ? options.modelOptions.systemPrompt : undefined);
     const estimatedInput = approximateTokens(JSON.stringify(input));
     const needsTools = tools.length > 0 || input.some(message => message.role === 'tool' || !!message.tool_calls?.length);
-    const candidates = [model, ...(this.fallbackEnabled() ? this.list().filter(other => other.id !== model.id && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput).slice(0, 5) : [])];
+    const candidates = [model, ...(this.fallbackEnabled() ? orderFallbackModels(this.list().filter(other => other.id !== model.id && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
     let lastRateLimit: ProviderError | undefined;
     for (const [index, candidate] of candidates.entries()) {
       if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');

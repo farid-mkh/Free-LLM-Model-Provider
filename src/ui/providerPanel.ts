@@ -5,7 +5,7 @@ import type { CredentialManager } from '../services/credentialManager';
 import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
 import type { ProviderId } from '../types';
 
-type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -46,6 +46,14 @@ export class ProviderPanel implements vscode.Disposable {
       await this.publish();
       return;
     }
+    if (message.type === 'priority') {
+      if (!Array.isArray(message.order) || !message.order.every(id => typeof id === 'string')) return;
+      const available = new Set(this.models.list().map(model => model.id));
+      if (message.order.length !== available.size || new Set(message.order).size !== available.size || message.order.some(id => !available.has(id))) return;
+      await vscode.workspace.getConfiguration('freeLlm').update('modelPriority', message.order, vscode.ConfigurationTarget.Global);
+      await this.publish();
+      return;
+    }
     if (message.type !== 'save' && message.type !== 'remove') return;
     if (typeof message.provider !== 'string' || !this.registry.adapters.some(p => p.id === message.provider)) return;
     if (message.type === 'save') {
@@ -82,7 +90,11 @@ export class ProviderPanel implements vscode.Disposable {
     const config = vscode.workspace.getConfiguration('freeLlm');
     const chosen = config.get<string>('autocompleteModel', '');
     const available = this.models.list().some(model => model.id === chosen);
-    await this.panel.webview.postMessage({ type: 'state', providers, total: this.models.list().length, fallbackEnabled: config.get<boolean>('automaticFallback', false), autocompleteEnabled: available && config.get<boolean>('autocompleteEnabled', false), autocompleteModel: available ? chosen : '', autocompleteModels: this.models.list().map(model => ({ id: model.id, name: model.name, provider: model.provider })) });
+    const listed = this.models.list();
+    const priority = config.get<string[]>('modelPriority', []);
+    const rank = new Map(priority.map((id, index) => [id, index]));
+    const sorted = listed.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => ({ id: item.model.id, name: item.model.name, provider: item.model.provider }));
+    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), autocompleteEnabled: available && config.get<boolean>('autocompleteEnabled', false), autocompleteModel: available ? chosen : '', autocompleteModels: sorted });
   }
 
   dispose() { this.panel?.dispose(); }
@@ -112,6 +124,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
       p { line-height: 1.5; } .intro { color: var(--vscode-descriptionForeground); margin: 0 0 20px; }
       .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
       .autocomplete { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0 6px; } .autocomplete select { min-width: 220px; padding: 6px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); } .autocomplete-note { color: var(--vscode-descriptionForeground); font-size: .85rem; margin: 0 0 16px; }
+      .priority-list { list-style: none; padding: 0; margin: 8px 0 16px; max-width: 700px; } .priority-list li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--vscode-panel-border); } .priority-list span { flex: 1; } .priority-list button { min-width: 34px; }
       .summary { font-weight: 600; } .fallback { display: flex; align-items: center; gap: 8px; font-weight: 600; } .fallback input { flex: 0 0 auto; } .fallback-note { color: var(--vscode-descriptionForeground); font-size: .85rem; margin: 4px 0 16px; } #notice { min-height: 1.4em; color: var(--vscode-descriptionForeground); }
       .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
       .card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 18px; background: var(--vscode-editorWidget-background); }
@@ -131,7 +144,8 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
     <p class="intro">Add provider keys, check free model availability, then select a verified model in VS Code Chat or Agent. Keys stay in VS Code SecretStorage and are never shown again here.</p>
     <div class="toolbar"><button id="refresh" type="button">Refresh models</button><span class="summary" id="summary" aria-live="polite">Checking providers…</span></div>
     <label class="fallback"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
-    <p class="fallback-note">Off by default. Switches only before any answer or tool call appears. Never uses paid models.</p>
+    <p class="fallback-note">On by default for Chat and ghost text. Switches only before any answer or tool call appears. Never uses paid models.</p>
+    <h2>Fallback priority</h2><p class="fallback-note">The model you select in Chat or for autocomplete is tried first. Use these arrows to order the alternatives.</p><ol id="priority-list" class="priority-list"></ol>
     <div class="autocomplete"><label for="autocomplete-model">Inline autocomplete model</label><select id="autocomplete-model"><option value="">Choose a verified free model</option></select><label><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label></div>
     <p class="autocomplete-note">Off until you select a model. Sends nearby code to that provider after a short typing pause. Uses your free model quota.</p>
     <div id="notice" role="status" aria-live="polite"></div><div class="grid">${cards}</div>
@@ -143,6 +157,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
       const notice = document.getElementById('notice');
       const summary = document.getElementById('summary');
       const fallback = document.getElementById('fallback');
+      const priorityList = document.getElementById('priority-list');
       const autocompleteModel = document.getElementById('autocomplete-model');
       const autocompleteEnabled = document.getElementById('autocomplete-enabled');
       function updateAutocomplete() { vscode.postMessage({ type: 'autocomplete', enabled: autocompleteEnabled.checked, modelId: autocompleteModel.value }); }
@@ -171,6 +186,16 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
         autocompleteModel.replaceChildren();
         const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'Choose a verified free model'; autocompleteModel.append(placeholder);
         for (const model of message.autocompleteModels) { const option = document.createElement('option'); option.value = model.id; option.textContent = model.name + ' (' + model.provider + ')'; autocompleteModel.append(option); }
+        priorityList.replaceChildren();
+        message.autocompleteModels.forEach((model, index) => {
+          const row = document.createElement('li');
+          const name = document.createElement('span'); name.textContent = (index + 1) + '. ' + model.name + ' (' + model.provider + ')';
+          const up = document.createElement('button'); up.type = 'button'; up.textContent = '↑'; up.title = 'Move up'; up.setAttribute('aria-label', 'Move ' + model.name + ' up'); up.disabled = index === 0;
+          const down = document.createElement('button'); down.type = 'button'; down.textContent = '↓'; down.title = 'Move down'; down.setAttribute('aria-label', 'Move ' + model.name + ' down'); down.disabled = index === message.autocompleteModels.length - 1;
+          const move = target => { const order = message.autocompleteModels.map(item => item.id); [order[index], order[target]] = [order[target], order[index]]; vscode.postMessage({ type: 'priority', order }); };
+          up.addEventListener('click', () => move(index - 1)); down.addEventListener('click', () => move(index + 1));
+          row.append(name, up, down); priorityList.append(row);
+        });
         autocompleteModel.value = message.autocompleteModel;
         autocompleteEnabled.checked = message.autocompleteEnabled && !!message.autocompleteModel;
         summary.textContent = message.total + ' verified free model' + (message.total === 1 ? '' : 's') + ' available';

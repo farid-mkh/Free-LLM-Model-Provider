@@ -1,6 +1,6 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p .",
@@ -81,8 +81,8 @@
         },
         "freeLlm.automaticFallback": {
           "type": "boolean",
-          "default": false,
-          "description": "When a request is rate limited before any output, try another currently verified free model. Never uses paid models."
+          "default": true,
+          "description": "On rate limits before any output, try compatible verified free models in your configured priority order. Never uses paid models."
         },
         "freeLlm.autocompleteEnabled": {
           "type": "boolean",
@@ -100,6 +100,14 @@
           "minimum": 100,
           "maximum": 2000,
           "description": "Pause before requesting an automatic inline suggestion, in milliseconds."
+        },
+        "freeLlm.modelPriority": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Preferred order of verified free models for rate-limit fallback. Manage in Free LLM Providers."
         }
       }
     }

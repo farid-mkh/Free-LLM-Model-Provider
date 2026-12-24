@@ -4,10 +4,10 @@ Use verified free third-party models in VS Code's built-in Chat and Agent model 
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.0.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.1.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.0.vsix
+   code --install-extension free-llm-model-provider-0.2.1.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
@@ -23,7 +23,7 @@ An active GitHub Copilot setup and your organization's model policy may affect w
 - **Free LLM: Refresh Models** fetches current provider metadata and updates the picker.
 - **Free LLM: Test Model** sends “Reply with OK.” to the selected model and shows the beginning of its response.
 
-To enable rate-limit fallback, switch on **Automatically try another verified free model on rate limits** in the provider panel. It is off by default. Fallback happens only before any response or tool call is emitted, and every candidate is checked again for zero pricing. If no compatible verified model is available, the request fails with a rate-limit error.
+Rate-limit fallback is on by default for Chat and inline autocomplete. Use **Automatically try another verified free model on rate limits** in the provider panel to turn it off. Move models up or down in **Fallback priority** to choose the order. The selected Chat or autocomplete model is tried first; the priority list orders the alternatives. Fallback happens only before any response or tool call is emitted, and every candidate is checked again for zero pricing. If no compatible verified model is available, the request fails with a rate-limit error.
 
 ## Inline autocomplete
 

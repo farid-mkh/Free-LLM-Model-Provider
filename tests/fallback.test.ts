@@ -7,7 +7,7 @@ vi.mock('vscode', () => ({
   window: { showInformationMessage: vi.fn() }
 }));
 import * as vscode from 'vscode';
-import { FreeLanguageModelProvider } from '../src/copilot/languageModelProvider';
+import { FreeLanguageModelProvider, orderFallbackModels } from '../src/copilot/languageModelProvider';
 import { ProviderError, type Model } from '../src/types';
 const first: Model = { id: 'openrouter:first:free', provider: 'openrouter', remoteId: 'first:free', name: 'First', maxInputTokens: 1000, maxOutputTokens: 100, tools: true, detail: '' };
 const second: Model = { ...first, id: 'llm7:second', provider: 'llm7', remoteId: 'second', name: 'Second' };
@@ -48,4 +48,9 @@ describe('automatic free fallback', () => {
     await expect(s.run()).rejects.toMatchObject({ kind: 'rate_limit' });
     expect(s.secondStream).not.toHaveBeenCalled();
   });
+});
+
+it('orders free fallback candidates by user priority', () => {
+  const third: Model = { ...first, id: 'openrouter:third:free', remoteId: 'third:free', name: 'Third' };
+  expect(orderFallbackModels([first, second, third], [third.id, first.id]).map(model => model.id)).toEqual([third.id, first.id, second.id]);
 });

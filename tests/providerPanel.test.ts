@@ -15,5 +15,7 @@ describe('provider setup panel', () => {
     expect(html).toContain("script-src 'nonce-");
     expect(html).toContain('type="password"');
     expect(html).toContain('autocomplete="off"');
+    expect(html).toContain('Fallback priority');
+    expect(html).toContain('priority-list');
   });
 });
