@@ -7,13 +7,15 @@ import { ProviderError } from './types';
 import { ProviderPanel } from './ui/providerPanel';
 import { FreeInlineCompletionProvider } from './autocomplete/inlineCompletionProvider';
 import { AutocompletePreferences } from './services/autocompletePreferences';
+import { TimeoutPreferences } from './services/timeoutPreferences';
 
 export async function activate(context: vscode.ExtensionContext) {
   const registry = new ProviderRegistry(), credentials = new CredentialManager(context.secrets);
-  const timeout = () => vscode.workspace.getConfiguration('freeLlm').get<number>('requestTimeoutMs', 60000);
+  const timeoutPreferences = new TimeoutPreferences(context.globalState);
+  const timeout = () => timeoutPreferences.value();
   const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []), () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('showInCopilot', true));
   const autocompletePreferences = new AutocompletePreferences(context.globalState);
-  const panel = new ProviderPanel(registry, credentials, provider, autocompletePreferences, String(context.extension.packageJSON.version));
+  const panel = new ProviderPanel(registry, credentials, provider, autocompletePreferences, timeoutPreferences, String(context.extension.packageJSON.version));
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
   statusBar.command = 'freeLlm.openProviders';
   statusBar.tooltip = 'Open Free LLM provider setup, API keys, and model order';

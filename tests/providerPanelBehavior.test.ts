@@ -4,6 +4,7 @@ const values: Record<string, unknown> = { modelPriority: [], autocompleteModel: 
 const config = { get: (name: string, fallback: unknown) => values[name] ?? fallback, update: vi.fn(async (name: string, value: unknown) => { values[name] = value; }) };
 const postMessage = vi.fn(async (_message: any) => true);
 const preferences = { enabled: () => Boolean(values.autocompleteEnabled), model: () => String(values.autocompleteModel ?? ''), setEnabled: vi.fn(async (value: boolean) => { values.autocompleteEnabled = value; }), setModel: vi.fn(async (value: string) => { values.autocompleteModel = value; }) };
+const timeout = { value: () => Number(values.timeoutMs ?? 60_000), set: vi.fn(async (value: number) => { values.timeoutMs = value; }) };
 vi.mock('vscode', () => ({
   ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
   workspace: { getConfiguration: () => config },
@@ -14,7 +15,7 @@ import { ProviderRegistry } from '../src/providers/providerRegistry';
 import type { Model } from '../src/types';
 const models = ['a', 'b', 'c'].map(id => ({ id, provider: 'openrouter', remoteId: id, name: id, maxInputTokens: 100, maxOutputTokens: 10, tools: false, detail: '' })) as Model[];
 it('saves a complete reordered list and makes its top model the autocomplete primary', async () => {
-  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any, preferences as any);
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any, preferences as any, timeout as any);
   panel.show();
   receive?.({ type: 'priority', order: ['c', 'a', 'b'] });
   await (panel as any).queue;
@@ -25,7 +26,7 @@ it('saves a complete reordered list and makes its top model the autocomplete pri
 });
 
 it('accepts a reordered subset when the live catalog changes', async () => {
-  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any, preferences as any);
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any, preferences as any, timeout as any);
   panel.show();
   receive?.({ type: 'priority', order: ['b', 'a'] });
   await (panel as any).queue;
@@ -36,7 +37,7 @@ it('accepts a reordered subset when the live catalog changes', async () => {
 it('keeps the autocomplete toggle enabled when its saved model is temporarily unavailable', async () => {
   values.autocompleteModel = 'a'; values.autocompleteEnabled = true;
   postMessage.mockClear();
-  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any, preferences as any);
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any, preferences as any, timeout as any);
   panel.show();
   await (panel as any).publish();
   const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
@@ -54,7 +55,7 @@ it('keeps the autocomplete toggle enabled when its saved model is temporarily un
 it('persists autocomplete enabled even when no first model has been selected', async () => {
   values.autocompleteModel = ''; values.autocompleteEnabled = false;
   postMessage.mockClear();
-  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any, preferences as any);
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any, preferences as any, timeout as any);
   panel.show();
   receive?.({ type: 'autocomplete', enabled: true, modelId: '' });
   await (panel as any).queue;
@@ -62,4 +63,24 @@ it('persists autocomplete enabled even when no first model has been selected', a
   const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
   expect(state?.autocompleteEnabled).toBe(true);
   expect(state?.autocompleteModel).toBe('');
+});
+
+it('saves a valid timeout and publishes it for the panel', async () => {
+  postMessage.mockClear();
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any, preferences as any, timeout as any);
+  panel.show();
+  receive?.({ type: 'timeout', value: 45_000 });
+  await (panel as any).queue;
+  expect(timeout.set).toHaveBeenCalledWith(45_000);
+  const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
+  expect(state?.timeoutMs).toBe(45_000);
+});
+
+it('rejects invalid timeouts', async () => {
+  timeout.set.mockClear();
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any, preferences as any, timeout as any);
+  panel.show();
+  receive?.({ type: 'timeout', value: 500 });
+  await (panel as any).queue;
+  expect(timeout.set).not.toHaveBeenCalled();
 });

@@ -4,10 +4,10 @@ Use verified free third-party models in VS Code's built-in Chat and Agent model 
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.10.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.11.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.10.vsix
+   code --install-extension free-llm-model-provider-0.2.11.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
@@ -29,7 +29,7 @@ Chat rate-limit fallback is on by default; its toggle is in the always-visible *
 
 Open **Free LLM: Open Providers**, choose a **First model** in the autocomplete controls above the tabs, then turn on **Enable ghost-text suggestions**. Suggestions appear after a short typing pause in file editors and can be accepted with Tab. The enable checkbox and first-model choice are saved in extension storage and stay selected when you reopen the panel, even if the provider is temporarily unavailable; suggestions start once you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model temporarily disappears from the verified free list, the enabled setting remains on and suggestions resume after the model is verified again. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
 
-To adjust network timeouts, set **Free LLM Model Provider: Request Timeout Ms** in VS Code Settings. The default is 60 seconds.
+To adjust network timeouts, use **Request timeout** in the panel’s **API Keys** tab. Enter milliseconds from 1,000 to 300,000 and select **Save timeout**. The default is 60,000 milliseconds.
 
 To hide this extension's models from the Copilot Chat and Agent picker, turn off **Show verified free models in Copilot Chat and Agent** above the tabs. Inline autocomplete remains available. The **Free LLM Providers** status bar button opens this panel.
 

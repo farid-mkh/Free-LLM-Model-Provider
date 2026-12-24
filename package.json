@@ -1,6 +1,6 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p .",
@@ -72,13 +72,6 @@
     "configuration": {
       "title": "Free LLM Model Provider",
       "properties": {
-        "freeLlm.requestTimeoutMs": {
-          "type": "number",
-          "default": 60000,
-          "minimum": 1000,
-          "maximum": 300000,
-          "description": "Maximum time for provider requests in milliseconds."
-        },
         "freeLlm.automaticFallback": {
           "type": "boolean",
           "default": true,

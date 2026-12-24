@@ -5,14 +5,15 @@ import type { CredentialManager } from '../services/credentialManager';
 import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
 import type { ProviderId } from '../types';
 import type { AutocompletePreferences } from '../services/autocompletePreferences';
+import type { TimeoutPreferences } from '../services/timeoutPreferences';
 
-type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private queue: Promise<void> = Promise.resolve();
   private lastStatus: Record<string, string> = {};
-  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly models: FreeLanguageModelProvider, private readonly autocomplete: AutocompletePreferences, private readonly version = 'development') {}
+  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly models: FreeLanguageModelProvider, private readonly autocomplete: AutocompletePreferences, private readonly timeout: TimeoutPreferences, private readonly version = 'development') {}
 
   show() {
     if (this.panel) { this.panel.reveal(); return; }
@@ -31,6 +32,13 @@ export class ProviderPanel implements vscode.Disposable {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'ready') { await this.refresh(); return; }
     if (message.type === 'refresh') { await this.refresh(); return; }
+    if (message.type === 'timeout') {
+      if (!Number.isInteger(message.value) || message.value < 1000 || message.value > 300000) { await this.panel?.webview.postMessage({ type: 'notice', text: 'Timeout must be between 1,000 and 300,000 milliseconds.' }); return; }
+      await this.timeout.set(message.value);
+      await this.publish();
+      await this.panel?.webview.postMessage({ type: 'notice', text: 'Request timeout saved.' });
+      return;
+    }
     if (message.type === 'copilot') {
       if (typeof message.enabled !== 'boolean') return;
       await vscode.workspace.getConfiguration('freeLlm').update('showInCopilot', message.enabled, vscode.ConfigurationTarget.Global);
@@ -116,7 +124,7 @@ export class ProviderPanel implements vscode.Disposable {
     const priority = config.get<string[]>('modelPriority', []);
     const rank = new Map(priority.map((id, index) => [id, index]));
     const sorted = listed.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => ({ id: item.model.id, name: item.model.name, provider: item.model.provider }));
-    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: this.autocomplete.enabled(), autocompleteModel: chosen, autocompleteModelAvailable: available, autocompleteModels: sorted });
+    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: this.autocomplete.enabled(), autocompleteModel: chosen, autocompleteModelAvailable: available, autocompleteModels: sorted, timeoutMs: this.timeout.value() });
   }
 
   dispose() { this.panel?.dispose(); }
@@ -142,7 +150,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     .tabs button[aria-selected="true"] { border-bottom-color: var(--vscode-focusBorder); font-weight: 700; }
     [role="tabpanel"][hidden] { display: none; } .card { border: 1px solid var(--vscode-panel-border); border-radius: 7px; padding: 18px; background: var(--vscode-editorWidget-background); }
     label { font-weight: 600; } .stack { display: grid; gap: 8px; max-width: 630px; }
-    input[type="password"], select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 3px; padding: 7px; }
+    input[type="password"], input[type="number"], select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 3px; padding: 7px; }
     input[type="password"] { flex: 1 1 220px; min-width: 0; } select { min-width: 230px; max-width: 100%; }
     button { padding: 7px 11px; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; border-radius: 3px; }
     button:hover { background: var(--vscode-button-hoverBackground); } button:disabled { opacity: .55; cursor: wait; }
@@ -177,6 +185,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <label for="key">API key</label></div>
       <div class="row"><input id="key" type="password" placeholder="Paste one provider API key" autocomplete="off" spellcheck="false" />
       <button id="save-key" type="button">Save key</button><button id="remove-key" type="button">Remove key</button></div>
+      <h2>Request timeout</h2><div class="stack"><label for="request-timeout">Maximum time for provider requests in milliseconds.</label><div class="row"><input id="request-timeout" type="number" min="1000" max="300000" step="1000" value="60000" /><button id="save-timeout" type="button">Save timeout</button></div></div>
       <h2>Provider status</h2><ul id="status-list" class="status-list"></ul>
     </section>
     <section id="panel-order" role="tabpanel" aria-labelledby="tab-order" class="card" hidden>
@@ -206,6 +215,11 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       keyInput.value = ''; busy(true); vscode.postMessage({ type: 'save', provider: providerSelect.value, key });
     });
     byId('remove-key').addEventListener('click', () => { keyInput.value = ''; busy(true); vscode.postMessage({ type: 'remove', provider: providerSelect.value }); });
+    byId('save-timeout').addEventListener('click', () => {
+      const value = Number(byId('request-timeout').value);
+      if (!Number.isInteger(value) || value < 1000 || value > 300000) { notice.textContent = 'Timeout must be between 1,000 and 300,000 milliseconds.'; return; }
+      vscode.postMessage({ type: 'timeout', value });
+    });
     function showProvider() {
       const item = state?.providers.find(p => p.id === providerSelect.value); if (!item) return;
       byId('key-state').textContent = item.hasKey ? 'API key saved' : (item.requiresKey ? 'API key required' : 'Key optional; anonymous access may work');
@@ -263,6 +277,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       if (message.type === 'loading') { byId('summary').textContent = 'Checking live provider catalogs…'; busy(true); return; }
       if (message.type !== 'state') return;
       state = message;
+      byId('request-timeout').value = String(message.timeoutMs);
       byId('summary').textContent = message.total + ' verified free model' + (message.total === 1 ? '' : 's') + ' available';
       showProvider();
       const statuses = byId('status-list'); statuses.replaceChildren();
