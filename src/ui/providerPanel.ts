@@ -1,0 +1,158 @@
+import * as vscode from 'vscode';
+import { randomBytes } from 'node:crypto';
+import type { ProviderRegistry } from '../providers/providerRegistry';
+import type { CredentialManager } from '../services/credentialManager';
+import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
+import type { ProviderId } from '../types';
+
+type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+
+export class ProviderPanel implements vscode.Disposable {
+  private panel: vscode.WebviewPanel | undefined;
+  private queue: Promise<void> = Promise.resolve();
+  private lastStatus: Record<string, string> = {};
+  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly models: FreeLanguageModelProvider) {}
+
+  show() {
+    if (this.panel) { this.panel.reveal(); return; }
+    const panel = vscode.window.createWebviewPanel('freeLlm.providers', 'Free LLM Providers', vscode.ViewColumn.One, { enableScripts: true, retainContextWhenHidden: true });
+    this.panel = panel;
+    panel.webview.html = renderPanel(this.registry, panel.webview.cspSource);
+    panel.onDidDispose(() => { if (this.panel === panel) this.panel = undefined; });
+    panel.webview.onDidReceiveMessage((message: PanelMessage) => {
+      this.queue = this.queue.then(() => this.handle(message)).catch(() => {
+        void this.panel?.webview.postMessage({ type: 'notice', text: 'Could not update provider settings. Check the provider status and try again.' });
+      });
+    });
+  }
+
+  private async handle(message: PanelMessage) {
+    if (!message || typeof message !== 'object') return;
+    if (message.type === 'ready') { await this.refresh(); return; }
+    if (message.type === 'refresh') { await this.refresh(); return; }
+    if (message.type !== 'save' && message.type !== 'remove') return;
+    if (typeof message.provider !== 'string' || !this.registry.adapters.some(p => p.id === message.provider)) return;
+    if (message.type === 'save') {
+      if (typeof message.key !== 'string' || !message.key.trim() || message.key.length > 4096) {
+        await this.panel?.webview.postMessage({ type: 'notice', text: 'Enter a valid API key before saving.' });
+        return;
+      }
+      await this.credentials.set(message.provider, message.key.trim());
+      await this.panel?.webview.postMessage({ type: 'notice', text: `${this.registry.get(message.provider).label} key saved in VS Code SecretStorage.` });
+    } else {
+      await this.credentials.remove(message.provider);
+      await this.panel?.webview.postMessage({ type: 'notice', text: `${this.registry.get(message.provider).label} key removed.` });
+    }
+    await this.refresh();
+  }
+
+  private async refresh() {
+    await this.panel?.webview.postMessage({ type: 'loading' });
+    this.lastStatus = await this.models.refresh();
+    await this.publish();
+  }
+
+  private async publish() {
+    if (!this.panel) return;
+    const providers = await Promise.all(this.registry.adapters.map(async adapter => ({
+      id: adapter.id,
+      label: adapter.label,
+      requiresKey: adapter.requiresKey,
+      hasKey: !!(await this.credentials.get(adapter.id)),
+      status: this.lastStatus[adapter.id] ?? 'Checking provider…',
+      note: adapter.status,
+      models: this.models.list().filter(m => m.provider === adapter.id).map(m => m.name)
+    })));
+    await this.panel.webview.postMessage({ type: 'state', providers, total: this.models.list().length });
+  }
+
+  dispose() { this.panel?.dispose(); }
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+}
+
+export function renderPanel(registry: ProviderRegistry, cspSource: string): string {
+  const nonce = randomBytes(16).toString('base64');
+  const cards = registry.adapters.map(adapter => `<section class="card" data-provider="${escapeHtml(adapter.id)}" aria-label="${escapeHtml(adapter.label)}">
+    <div class="card-head"><h2>${escapeHtml(adapter.label)}</h2><span class="badge" data-role="status">Checking…</span></div>
+    <p class="note">${escapeHtml(adapter.status)}</p>
+    <p class="key-state" data-role="key-state">Checking key…</p>
+    <div class="key-row"><input type="password" data-role="key" aria-label="${escapeHtml(adapter.label)} API key" placeholder="${adapter.requiresKey ? 'Paste API key' : 'Optional API key'}" autocomplete="off" spellcheck="false" />
+    <button data-action="save" type="button">Save key</button><button data-action="remove" type="button">Remove key</button></div>
+    <div class="models" data-role="models"></div>
+  </section>`).join('');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
+    <style>
+      :root { color-scheme: light dark; }
+      body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); margin: 0; padding: 28px; }
+      main { max-width: 1040px; margin: auto; }
+      h1 { font-size: 1.65rem; margin: 0 0 8px; } h2 { font-size: 1.1rem; margin: 0; }
+      p { line-height: 1.5; } .intro { color: var(--vscode-descriptionForeground); margin: 0 0 20px; }
+      .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+      .summary { font-weight: 600; } #notice { min-height: 1.4em; color: var(--vscode-descriptionForeground); }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+      .card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 18px; background: var(--vscode-editorWidget-background); }
+      .card-head { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+      .badge { font-size: .8rem; border: 1px solid var(--vscode-panel-border); border-radius: 12px; padding: 3px 8px; max-width: 58%; }
+      .badge.good { color: var(--vscode-terminal-ansiGreen); } .badge.warn { color: var(--vscode-editorWarning-foreground); }
+      .note, .key-state, .models { color: var(--vscode-descriptionForeground); font-size: .9rem; }
+      .note { min-height: 2.8em; margin: 10px 0; } .key-state { margin: 8px 0; }
+      .key-row { display: flex; flex-wrap: wrap; gap: 7px; }
+      input { flex: 1 1 180px; min-width: 0; padding: 7px 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 3px; }
+      button { padding: 7px 10px; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; border-radius: 3px; }
+      button:hover { background: var(--vscode-button-hoverBackground); } button:disabled { opacity: .6; cursor: wait; }
+      button[data-action="remove"] { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+      .models { margin-top: 12px; overflow-wrap: anywhere; } .models strong { color: var(--vscode-foreground); }
+      footer { color: var(--vscode-descriptionForeground); margin-top: 20px; font-size: .85rem; }
+    </style></head><body><main><h1>Free LLM Providers</h1>
+    <p class="intro">Add provider keys, check free model availability, then select a verified model in VS Code Chat or Agent. Keys stay in VS Code SecretStorage and are never shown again here.</p>
+    <div class="toolbar"><button id="refresh" type="button">Refresh models</button><span class="summary" id="summary" aria-live="polite">Checking providers…</span></div>
+    <div id="notice" role="status" aria-live="polite"></div><div class="grid">${cards}</div>
+    <footer>Only live models with verified zero pricing appear in the model picker. A saved key does not guarantee free access. Open Chat → Manage Language Models to change picker visibility.</footer>
+    </main><script nonce="${nonce}">
+      const vscode = acquireVsCodeApi();
+      const cards = [...document.querySelectorAll('[data-provider]')];
+      const refresh = document.getElementById('refresh');
+      const notice = document.getElementById('notice');
+      const summary = document.getElementById('summary');
+      function busy(value) { document.querySelectorAll('button').forEach(button => button.disabled = value); }
+      refresh.addEventListener('click', () => { busy(true); vscode.postMessage({ type: 'refresh' }); });
+      cards.forEach(card => {
+        const input = card.querySelector('[data-role="key"]');
+        card.querySelector('[data-action="save"]').addEventListener('click', () => {
+          const key = input.value.trim();
+          if (!key) { notice.textContent = 'Enter an API key first.'; input.focus(); return; }
+          input.value = ''; busy(true); vscode.postMessage({ type: 'save', provider: card.dataset.provider, key });
+        });
+        card.querySelector('[data-action="remove"]').addEventListener('click', () => {
+          input.value = ''; busy(true); vscode.postMessage({ type: 'remove', provider: card.dataset.provider });
+        });
+      });
+      window.addEventListener('message', event => {
+        const message = event.data;
+        if (message.type === 'notice') { notice.textContent = message.text; busy(false); return; }
+        if (message.type === 'loading') { summary.textContent = 'Checking live provider catalogs…'; busy(true); return; }
+        if (message.type !== 'state') return;
+        summary.textContent = message.total + ' verified free model' + (message.total === 1 ? '' : 's') + ' available';
+        for (const provider of message.providers) {
+          const card = cards.find(c => c.dataset.provider === provider.id); if (!card) continue;
+          const badge = card.querySelector('[data-role="status"]');
+          badge.textContent = provider.status;
+          badge.className = 'badge ' + (provider.models.length ? 'good' : 'warn');
+          card.querySelector('[data-role="key-state"]').textContent = provider.hasKey ? 'API key saved' : (provider.requiresKey ? 'API key required' : 'Using anonymous access');
+          const list = card.querySelector('[data-role="models"]');
+          list.replaceChildren();
+          if (provider.models.length) {
+            const heading = document.createElement('strong'); heading.textContent = 'Available models: ';
+            const names = document.createElement('span'); names.textContent = provider.models.slice(0, 8).join(', ') + (provider.models.length > 8 ? ' +' + (provider.models.length - 8) + ' more' : '');
+            list.append(heading, names);
+          } else list.textContent = 'No verified free models available.';
+        }
+        busy(false);
+      });
+      vscode.postMessage({ type: 'ready' });
+    </script></body></html>`;
+}

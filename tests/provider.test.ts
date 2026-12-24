@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ModelCatalog } from '../src/catalog/modelCatalog';
 import { ProviderRegistry } from '../src/providers/providerRegistry';
 import { OpenRouterAdapter } from '../src/providers/openRouter';
+import { Llm7Adapter } from '../src/providers/llm7';
 import { freePrice, ChatSseParser, streamChat } from '../src/providers/openAICompatible';
 import type { Model } from '../src/types';
 const model: Model = { id: 'openrouter:test:free', provider: 'openrouter', remoteId: 'test:free', name: 'Test', maxInputTokens: 1000, maxOutputTokens: 100, tools: true, detail: 'free' };
@@ -28,6 +29,8 @@ describe('free policy', () => {
     expect(freePrice({ prompt: '0', completion: '0.01' })).toBe(false);
     expect(freePrice({ prompt: '0', completion: '0', request: '1' })).toBe(false);
     expect(freePrice({ prompt: '0', completion: '0' })).toBe(true);
+    expect(freePrice({ input: 0, output: 0, cached_input: 0 })).toBe(true);
+    expect(freePrice({ input: 0, output: 1 })).toBe(false);
   });
   it('exposes only explicit zero-priced free variants and never falls back to paid', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [
@@ -64,4 +67,11 @@ it('handles CRLF boundaries split across chunks', () => {
   parser.push('data: {"choices":[{"delta":{"content":"ok"}}]}\r');
   parser.push('\n\r\ndata: [DONE]\r\n\r\n'); parser.finish();
   expect(parts).toEqual([{ text: 'ok' }]);
+});
+it('accepts a live LLM7 free chat model only with zero input and output prices', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [
+    { id: 'llama-4-maverick', name: 'llama-4-maverick', model_type: 'chat', tier: 'free', schema_endpoints: ['openai'], stream: true, pricing: { input: 0, output: 0 }, tools_calling: true },
+    { id: 'seed-2-0-mini', name: 'seed-2.0-mini', model_type: 'chat', tier: 'pro', schema_endpoints: ['openai'], stream: true, pricing: { input: 0, output: 0 } }
+  ] }), { status: 200 })));
+  expect((await new Llm7Adapter().discover(undefined, new AbortController().signal)).map(m => m.remoteId)).toEqual(['llama-4-maverick']);
 });

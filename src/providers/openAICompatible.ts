@@ -4,7 +4,8 @@ export function freePrice(record: unknown): boolean {
   if (!p || typeof p !== 'object') return false;
   const keys = ['prompt', 'completion', 'request', 'image', 'input', 'output'];
   const present = keys.filter(k => p[k] !== undefined);
-  return present.includes('prompt') && present.includes('completion') && present.every(k => p[k] === 0 || p[k] === '0');
+  const hasTokenPrices = (present.includes('prompt') && present.includes('completion')) || (present.includes('input') && present.includes('output'));
+  return hasTokenPrices && present.every(k => p[k] === 0 || p[k] === '0');
 }
 export async function fetchJson(url: string, key: string | undefined, signal: AbortSignal): Promise<any> {
   let response: Response;
@@ -14,7 +15,8 @@ export async function fetchJson(url: string, key: string | undefined, signal: Ab
   try { return await response.json(); } catch { throw new ProviderError('protocol', 'Invalid provider JSON response'); }
 }
 export function httpError(response: Response): ProviderError {
-  if (response.status === 401 || response.status === 403) return new ProviderError('auth', 'Provider rejected the API key or account access.');
+  if (response.status === 401) return new ProviderError('auth', 'Provider rejected the API key.');
+  if (response.status === 403) return new ProviderError('auth', 'Provider denied access. Check account permissions, network policy, and region.');
   if (response.status === 429) return new ProviderError('rate_limit', 'Provider quota or rate limit reached.', response.headers.get('retry-after') ?? undefined);
   return new ProviderError('provider', `Provider returned HTTP ${response.status}.`);
 }

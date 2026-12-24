@@ -1,6 +1,6 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p .",
@@ -39,10 +39,15 @@
     "languageModelChatProviders": [
       {
         "vendor": "free-llm",
-        "displayName": "Free LLM Model Provider"
+        "displayName": "Free LLM Model Provider",
+        "managementCommand": "freeLlm.configureProvider"
       }
     ],
     "commands": [
+      {
+        "command": "freeLlm.openProviders",
+        "title": "Free LLM: Open Providers"
+      },
       {
         "command": "freeLlm.configureProvider",
         "title": "Free LLM: Configure Provider"

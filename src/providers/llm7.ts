@@ -9,8 +9,8 @@ export class Llm7Adapter implements ProviderAdapter {
     const result = await fetchJson('https://api.llm7.io/v1/models', key, signal);
     if (!Array.isArray(result.data)) return [];
     const catalog = new ModelCatalog();
-    return result.data.filter((m: any) => typeof m.id === 'string' && catalog.matches('llm7', m.id, m.name) && freePrice(m.pricing) && m.id !== 'default' && m.id !== 'fast' && m.id !== 'pro')
-      .map((m: any): Model => ({ id: `llm7:${m.id}`, provider: 'llm7', remoteId: m.id, name: m.name || m.id, maxInputTokens: Math.max(1, Number(m.context_length) || 8192), maxOutputTokens: Math.max(1, Number(m.max_output_tokens) || 4096), tools: m.function_calling === true, detail: 'LLM7.io · verified zero price' }));
+    return result.data.filter((m: any) => typeof m.id === 'string' && catalog.matches('llm7', m.id, m.name) && m.model_type === 'chat' && m.tier === 'free' && m.schema_endpoints?.includes('openai') && m.stream === true && freePrice(m.pricing) && m.id !== 'default' && m.id !== 'fast' && m.id !== 'pro')
+      .map((m: any): Model => ({ id: `llm7:${m.id}`, provider: 'llm7', remoteId: m.id, name: m.name || m.id, maxInputTokens: Math.max(1, Number(m.context_window?.tokens) || 8192), maxOutputTokens: Math.max(1, Number(m.max_output_tokens) || 4096), tools: m.tools_calling === true, detail: 'LLM7.io · verified zero price' }));
   }
   stream: ProviderAdapter['stream'] = (model, messages, tools, choice, key, signal, emit) => streamChat('https://api.llm7.io/v1/chat/completions', model, messages, tools, choice, key, signal, emit);
 }

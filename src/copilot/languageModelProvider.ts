@@ -48,7 +48,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         if (adapter.requiresKey && !key) { statuses[adapter.id] = 'API key required'; return; }
         const models = await adapter.discover(key, timed.signal);
         for (const model of models) discovered.set(model.id, model);
-        statuses[adapter.id] = `${models.length} verified free models`;
+        statuses[adapter.id] = models.length ? `${models.length} verified free models` : 'No eligible free models in live catalog';
       } catch (error) { statuses[adapter.id] = error instanceof ProviderError ? `${error.kind}: ${error.message}` : 'Catalog unavailable'; }
       finally { timed.dispose(); }
     }));
