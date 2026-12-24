@@ -4,10 +4,10 @@ Use verified free third-party models in VS Code's built-in Chat and Agent model 
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.2.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.4.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.2.vsix
+   code --install-extension free-llm-model-provider-0.2.4.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
@@ -23,13 +23,15 @@ An active GitHub Copilot setup and your organization's model policy may affect w
 - **Free LLM: Refresh Models** fetches current provider metadata and updates the picker.
 - **Free LLM: Test Model** sends “Reply with OK.” to the selected model and shows the beginning of its response.
 
-Chat rate-limit fallback is on by default; its toggle is in the **Model Order** tab. Inline autocomplete always tries another verified free model on rate limits, even when Chat fallback is off. Move models up or down in **Alternative model priority** to choose the order. The selected Chat or autocomplete model is tried first; the priority list orders the alternatives. Fallback happens only before any response or tool call is emitted, and every candidate is checked again for zero pricing. If no compatible verified model is available, the request fails with a rate-limit error.
+Chat rate-limit fallback is on by default; its toggle is in the always-visible **Inline autocomplete** section. Inline autocomplete always tries another verified free model on rate limits, even when Chat fallback is off. Drag models in **Alternative model priority** to choose the order, or use the arrow buttons for keyboard access. The selected Chat or autocomplete model is tried first; the priority list orders the alternatives. Fallback happens only before any response or tool call is emitted, and every candidate is checked again for zero pricing. If no compatible verified model is available, the request fails with a rate-limit error.
 
 ## Inline autocomplete
 
-Open **Free LLM: Open Providers**, open the **Model Order** tab, choose a **First model**, then turn on **Enable ghost-text suggestions**. Suggestions appear after a short typing pause in file editors and can be accepted with Tab. Autocomplete is off until you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model disappears from the verified free list, suggestions stop. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
+Open **Free LLM: Open Providers**, choose a **First model** in the autocomplete controls above the tabs, then turn on **Enable ghost-text suggestions**. Suggestions appear after a short typing pause in file editors and can be accepted with Tab. Autocomplete is off until you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model disappears from the verified free list, suggestions stop. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
 
 To adjust network timeouts, set **Free LLM Model Provider: Request Timeout Ms** in VS Code Settings. The default is 60 seconds.
+
+To hide this extension's models from the Copilot Chat and Agent picker, turn off **Show verified free models in Copilot Chat and Agent** above the tabs. Inline autocomplete remains available. The **Free LLM Providers** status bar button opens this panel.
 
 ## Supported providers and free access
 

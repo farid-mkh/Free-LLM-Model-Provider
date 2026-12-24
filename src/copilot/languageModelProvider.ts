@@ -42,7 +42,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   private models = new Map<string, Model>();
   private readonly change = new vscode.EventEmitter<void>();
   readonly onDidChangeLanguageModelChatInformation = this.change.event;
-  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number, private readonly fallbackEnabled: () => boolean = () => true, private readonly modelPriority: () => string[] = () => []) {}
+  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number, private readonly fallbackEnabled: () => boolean = () => true, private readonly modelPriority: () => string[] = () => [], private readonly showInCopilot: () => boolean = () => true) {}
   async refresh(): Promise<Record<string, string>> {
     const discovered = new Map<string, Model>();
     const statuses: Record<string, string> = {};
@@ -60,10 +60,19 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     this.models = discovered; this.change.fire(); return statuses;
   }
   list() { return [...this.models.values()]; }
+  notifyChatVisibilityChanged() { this.change.fire(); }
+  getModelInformation(id: string): vscode.LanguageModelChatInformation | undefined {
+    const model = this.models.get(id);
+    return model ? this.toInformation(model) : undefined;
+  }
   provideLanguageModelChatInformation(): vscode.LanguageModelChatInformation[] {
-    return this.list().map(m => ({ id: m.id, name: m.name, family: m.remoteId, version: '1', maxInputTokens: m.maxInputTokens, maxOutputTokens: m.maxOutputTokens, capabilities: { toolCalling: m.tools }, detail: m.detail, tooltip: `${m.detail}. Requests are sent to ${this.registry.get(m.provider).label}.` }));
+    return this.showInCopilot() ? this.list().map(m => this.toInformation(m)) : [];
+  }
+  private toInformation(m: Model): vscode.LanguageModelChatInformation {
+    return { id: m.id, name: m.name, family: m.remoteId, version: '1', maxInputTokens: m.maxInputTokens, maxOutputTokens: m.maxOutputTokens, capabilities: { toolCalling: m.tools }, detail: m.detail, tooltip: `${m.detail}. Requests are sent to ${this.registry.get(m.provider).label}.` };
   }
   async provideLanguageModelChatResponse(info: vscode.LanguageModelChatInformation, messages: readonly vscode.LanguageModelChatRequestMessage[], options: vscode.ProvideLanguageModelChatResponseOptions, progress: vscode.Progress<vscode.LanguageModelResponsePart>, token: vscode.CancellationToken): Promise<void> {
+    if (!this.showInCopilot() && options.modelOptions?.freeLlmAutocomplete !== true) throw new ProviderError('provider', 'Models are disabled in Copilot Chat. Enable them in Free LLM Providers.');
     const model = this.models.get(info.id);
     if (!model) throw new ProviderError('provider', 'Model is unavailable. Refresh Models to verify it again.');
     const tools = (options.tools ?? []).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema ?? { type: 'object', properties: {} } } }));

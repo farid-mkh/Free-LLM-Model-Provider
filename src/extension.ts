@@ -10,7 +10,7 @@ import { FreeInlineCompletionProvider } from './autocomplete/inlineCompletionPro
 export async function activate(context: vscode.ExtensionContext) {
   const registry = new ProviderRegistry(), credentials = new CredentialManager(context.secrets);
   const timeout = () => vscode.workspace.getConfiguration('freeLlm').get<number>('requestTimeoutMs', 60000);
-  const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []));
+  const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []), () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('showInCopilot', true));
   const panel = new ProviderPanel(registry, credentials, provider);
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
   statusBar.command = 'freeLlm.openProviders';

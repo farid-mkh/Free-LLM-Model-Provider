@@ -5,7 +5,7 @@ import type { CredentialManager } from '../services/credentialManager';
 import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
 import type { ProviderId } from '../types';
 
-type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -30,6 +30,13 @@ export class ProviderPanel implements vscode.Disposable {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'ready') { await this.refresh(); return; }
     if (message.type === 'refresh') { await this.refresh(); return; }
+    if (message.type === 'copilot') {
+      if (typeof message.enabled !== 'boolean') return;
+      await vscode.workspace.getConfiguration('freeLlm').update('showInCopilot', message.enabled, vscode.ConfigurationTarget.Global);
+      this.models.notifyChatVisibilityChanged();
+      await this.publish();
+      return;
+    }
     if (message.type === 'fallback') {
       if (typeof message.enabled !== 'boolean') return;
       await vscode.workspace.getConfiguration('freeLlm').update('automaticFallback', message.enabled, vscode.ConfigurationTarget.Global);
@@ -94,7 +101,7 @@ export class ProviderPanel implements vscode.Disposable {
     const priority = config.get<string[]>('modelPriority', []);
     const rank = new Map(priority.map((id, index) => [id, index]));
     const sorted = listed.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => ({ id: item.model.id, name: item.model.name, provider: item.model.provider }));
-    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), autocompleteEnabled: available && config.get<boolean>('autocompleteEnabled', false), autocompleteModel: available ? chosen : '', autocompleteModels: sorted });
+    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: available && config.get<boolean>('autocompleteEnabled', false), autocompleteModel: available ? chosen : '', autocompleteModels: sorted });
   }
 
   dispose() { this.panel?.dispose(); }
@@ -127,13 +134,23 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
     #remove-key { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
     #notice { min-height: 1.5em; color: var(--vscode-descriptionForeground); }
     .status-list, .priority-list { list-style: none; padding: 0; margin: 8px 0; }
-    .status-list li, .priority-list li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding: 8px 0; }
+    .status-list li, .priority-list li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding: 8px 0; cursor: grab; } .priority-list li:active { cursor: grabbing; }
     .status-list strong { min-width: 110px; } .priority-list span { flex: 1; } .priority-list button { min-width: 32px; }
     .status-list small { color: var(--vscode-descriptionForeground); } .switch { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
     footer { margin-top: 20px; font-size: .85rem; color: var(--vscode-descriptionForeground); }
   </style></head><body><main>
     <h1>Free LLM Providers</h1><p class="muted">Manage keys and choose how verified free models are used in Chat and inline autocomplete.</p>
     <div class="toolbar"><span id="summary" aria-live="polite">Checking providers…</span><button id="refresh" type="button">Refresh models</button></div>
+    <section id="autocomplete-controls" class="card">
+      <h2>Inline autocomplete</h2><div class="stack"><label for="autocomplete-model">First model</label>
+      <select id="autocomplete-model"><option value="">Choose a verified free model</option></select></div>
+      <label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
+      <p class="muted">Autocomplete always tries the verified free alternatives below if the first model is rate limited before any suggestion appears.</p>
+      <h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
+      <p class="muted">On by default for Chat. Switching stops after text or a tool call appears. Paid models are never selected.</p>
+      <label class="switch"><input id="show-copilot" type="checkbox" /> Show verified free models in Copilot Chat and Agent</label>
+      <p class="muted">Turn this off to hide models from the Chat picker. Inline autocomplete can stay enabled.</p>
+    </section>
     <div class="tabs" role="tablist" aria-label="Provider settings">
       <button id="tab-keys" role="tab" aria-selected="true" aria-controls="panel-keys" type="button">API Keys</button>
       <button id="tab-order" role="tab" aria-selected="false" aria-controls="panel-order" type="button">Model Order</button>
@@ -148,14 +165,8 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
       <h2>Provider status</h2><ul id="status-list" class="status-list"></ul>
     </section>
     <section id="panel-order" role="tabpanel" aria-labelledby="tab-order" class="card" hidden>
-      <h2>Inline autocomplete</h2><div class="stack"><label for="autocomplete-model">First model</label>
-      <select id="autocomplete-model"><option value="">Choose a verified free model</option></select></div>
-      <label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
-      <p class="muted">Autocomplete always tries the verified free alternatives below if the first model is rate limited before any suggestion appears.</p>
-      <h2>Alternative model priority</h2><p class="muted">Move models up or down. The first autocomplete model stays first; these are tried in order after it.</p>
+      <h2>Alternative model priority</h2><p class="muted">Drag models to reorder them, or use the arrow buttons. The first autocomplete model stays first; these are tried in order after it.</p>
       <ol id="priority-list" class="priority-list"></ol>
-      <h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
-      <p class="muted">On by default for Chat. Switching stops after text or a tool call appears. Paid models are never selected.</p>
     </section>
     <footer>Keys are stored in VS Code SecretStorage and never shown again. Only verified zero-price models appear. Open Chat → Manage Language Models to control picker visibility.</footer>
   </main><script nonce="${nonce}">
@@ -163,7 +174,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
     const byId = id => document.getElementById(id);
     const providerSelect = byId('provider'), keyInput = byId('key'), notice = byId('notice');
     const firstModel = byId('autocomplete-model'), autocompleteEnabled = byId('autocomplete-enabled');
-    const fallback = byId('fallback'), priorityList = byId('priority-list');
+    const fallback = byId('fallback'), showCopilot = byId('show-copilot'), priorityList = byId('priority-list');
     let state = null;
     function setTab(name) {
       for (const id of ['keys', 'order']) {
@@ -190,6 +201,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
     firstModel.addEventListener('change', updateAutocomplete);
     autocompleteEnabled.addEventListener('change', updateAutocomplete);
     fallback.addEventListener('change', () => vscode.postMessage({ type: 'fallback', enabled: fallback.checked }));
+    showCopilot.addEventListener('change', () => vscode.postMessage({ type: 'copilot', enabled: showCopilot.checked }));
     window.addEventListener('message', event => {
       const message = event.data;
       if (message.type === 'notice') { notice.textContent = message.text; busy(false); return; }
@@ -210,11 +222,11 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
         const option = document.createElement('option'); option.value = item.id; option.textContent = item.name + ' (' + item.provider + ')'; firstModel.append(option);
       }
       firstModel.value = message.autocompleteModel; autocompleteEnabled.checked = message.autocompleteEnabled && !!message.autocompleteModel;
-      fallback.checked = message.fallbackEnabled;
+      fallback.checked = message.fallbackEnabled; showCopilot.checked = message.showInCopilot;
       const alternatives = message.autocompleteModels.filter(item => item.id !== message.autocompleteModel);
       priorityList.replaceChildren();
       alternatives.forEach((item, index) => {
-        const row = document.createElement('li'), name = document.createElement('span'); name.textContent = (index + 1) + '. ' + item.name + ' (' + item.provider + ')';
+        const row = document.createElement('li'), name = document.createElement('span'); row.draggable = true; row.dataset.modelId = item.id; name.textContent = (index + 1) + '. ' + item.name + ' (' + item.provider + ')';
         const up = document.createElement('button'), down = document.createElement('button');
         up.type = down.type = 'button'; up.textContent = '↑'; down.textContent = '↓';
         up.title = 'Move up'; down.title = 'Move down'; up.setAttribute('aria-label', 'Move ' + item.name + ' up'); down.setAttribute('aria-label', 'Move ' + item.name + ' down');
@@ -225,6 +237,16 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
           vscode.postMessage({ type: 'priority', order });
         };
         up.addEventListener('click', () => move(index - 1)); down.addEventListener('click', () => move(index + 1));
+        row.addEventListener('dragstart', event => { event.dataTransfer.setData('text/plain', item.id); event.dataTransfer.effectAllowed = 'move'; });
+        row.addEventListener('dragover', event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; });
+        row.addEventListener('drop', event => {
+          event.preventDefault(); const dragged = event.dataTransfer.getData('text/plain');
+          const source = alternatives.findIndex(model => model.id === dragged);
+          if (source < 0 || source === index) return;
+          const order = alternatives.map(model => model.id); order.splice(source, 1); order.splice(index, 0, dragged);
+          if (message.autocompleteModel) order.unshift(message.autocompleteModel);
+          vscode.postMessage({ type: 'priority', order });
+        });
         row.append(name, up, down); priorityList.append(row);
       });
       if (!alternatives.length) { const row = document.createElement('li'); row.textContent = 'No other verified free model is available for fallback.'; priorityList.append(row); }

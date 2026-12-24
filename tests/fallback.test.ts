@@ -59,3 +59,11 @@ it('orders free fallback candidates by user priority', () => {
   const third: Model = { ...first, id: 'openrouter:third:free', remoteId: 'third:free', name: 'Third' };
   expect(orderFallbackModels([first, second, third], [third.id, first.id]).map(model => model.id)).toEqual([third.id, first.id, second.id]);
 });
+
+it('can hide Copilot models without removing autocomplete model metadata', () => {
+  const registry = { get: () => ({ label: 'OpenRouter' }) } as any;
+  const provider = new FreeLanguageModelProvider(registry, {} as any, () => 1000, () => true, () => [], () => false);
+  (provider as any).models = new Map([[first.id, first]]);
+  expect(provider.provideLanguageModelChatInformation()).toEqual([]);
+  expect(provider.getModelInformation(first.id)?.id).toBe(first.id);
+});

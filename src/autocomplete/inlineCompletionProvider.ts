@@ -42,7 +42,7 @@ export class FreeInlineCompletionProvider implements vscode.InlineCompletionItem
     const config = vscode.workspace.getConfiguration('freeLlm');
     if (!config.get<boolean>('autocompleteEnabled', false) || token.isCancellationRequested) return [];
     const id = config.get<string>('autocompleteModel', '');
-    const model = this.models.provideLanguageModelChatInformation().find(item => item.id === id);
+    const model = this.models.getModelInformation(id);
     if (!model || document.uri.scheme !== 'file' || document.isClosed) return [];
     if (context.triggerKind === vscode.InlineCompletionTriggerKind.Automatic) {
       if (Date.now() - this.lastRequestAt < 1000) return [];

@@ -1,6 +1,6 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.2.2",
+  "version": "0.2.4",
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p .",
@@ -108,6 +108,11 @@
           },
           "default": [],
           "description": "Preferred order of verified free models for rate-limit fallback. Manage in Free LLM Providers."
+        },
+        "freeLlm.showInCopilot": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show this extension\u2019s verified free models in VS Code Copilot Chat and Agent model pickers. Inline autocomplete remains available when off."
         }
       }
     }
