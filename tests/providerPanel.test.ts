@@ -5,11 +5,13 @@ import { ProviderRegistry } from '../src/providers/providerRegistry';
 
 describe('provider setup panel', () => {
   it('renders two tabs with one key field and a restrictive CSP', () => {
-    const html = renderPanel(new ProviderRegistry(), 'vscode-webview-resource:', '0.2.13');
+    const html = renderPanel(new ProviderRegistry(), 'vscode-webview-resource:', '0.2.16');
     for (const id of ['ollama', 'openrouter', 'llm7', 'opencode', 'gemini', 'groq', 'cerebras']) {
       expect(html).toContain(`<option value="${id}">`);
     }
-    expect(html).toContain('v0.2.13');
+    expect(html).toContain('v0.2.16');
+    expect(html).toContain("actions.className = 'priority-actions'");
+    expect(html).toContain("up.className = 'move-button up'");
     expect(html.match(/class="open-key-page link-button"/g)).toHaveLength(7);
     expect(html).toContain('Install Ollama ↗');
     expect(html).toContain('02 Connect providers');

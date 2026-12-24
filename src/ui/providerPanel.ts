@@ -164,13 +164,14 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     .control-grid { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.3fr); gap: 20px; }
     .control-grid .stack { align-content: start; } .choice-list { display: grid; gap: 4px; }
     .subsection { border-top: 1px solid var(--vscode-panel-border); margin-top: 20px; padding-top: 18px; }
-    .provider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); gap: 10px; margin: 12px 0 20px; }
-    .provider-card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 14px; background: var(--vscode-editor-background); }
+    .provider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); grid-auto-rows: 1fr; align-items: stretch; gap: 10px; margin: 12px 0 20px; }
+    .provider-card { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; min-height: 190px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 14px; background: var(--vscode-editor-background); }
     .provider-card.selected { border-color: var(--vscode-focusBorder); }
-    .provider-head, .provider-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .provider-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; min-height: 42px; }
+    .provider-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 8px; }
     .provider-badge { font-size: .78rem; border-radius: 12px; padding: 3px 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-    .provider-detail { color: var(--vscode-descriptionForeground); font-size: .85rem; min-height: 3em; margin: 10px 0; }
-    .provider-actions button { font-size: .85rem; } .key-editor { border-top: 1px solid var(--vscode-panel-border); padding-top: 18px; }
+    .provider-detail { color: var(--vscode-descriptionForeground); font-size: .85rem; margin: 0; }
+    .provider-actions button { font-size: .85rem; min-height: 42px; overflow-wrap: anywhere; } .key-editor { border-top: 1px solid var(--vscode-panel-border); padding-top: 18px; }
     .key-editor .row { margin-top: 10px; } details { margin-top: 18px; } summary { cursor: pointer; font-weight: 600; }
     .link-button { background: transparent; color: var(--vscode-textLink-foreground); padding: 5px 0; } .link-button:hover { background: transparent; text-decoration: underline; }
     .secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
@@ -182,9 +183,16 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     button:hover { background: var(--vscode-button-hoverBackground); } button:disabled { opacity: .55; cursor: wait; }
     #remove-key { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
     #notice { min-height: 1.5em; color: var(--vscode-descriptionForeground); }
-    .status-list, .priority-list { list-style: none; padding: 0; margin: 8px 0; }
-    .status-list li, .priority-list li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding: 8px 0; } .priority-list li { cursor: grab; } .priority-list li:active { cursor: grabbing; } .priority-list li.dragging { opacity: .5; } .priority-list li.drop-target { border-top: 2px solid var(--vscode-focusBorder); }
-    .status-list strong { min-width: 110px; } .priority-list span { flex: 1; } .priority-list button { min-width: 32px; }
+    .priority-list { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
+    .priority-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px 8px 14px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; background: var(--vscode-editor-background); cursor: grab; }
+    .priority-list li:active { cursor: grabbing; } .priority-list li.dragging { opacity: .5; } .priority-list li.drop-target { border-color: var(--vscode-focusBorder); box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
+    .priority-list li > span { min-width: 0; overflow-wrap: anywhere; } .priority-actions { display: flex; gap: 4px; }
+    .move-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 6px; color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); cursor: pointer; }
+    .move-button:hover:not(:disabled) { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border-color: var(--vscode-button-background); }
+    .move-button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+    .move-button:disabled { opacity: .35; cursor: default; }
+    .move-button::before { content: ''; width: 8px; height: 8px; border-top: 2px solid currentColor; border-left: 2px solid currentColor; transform: translateY(2px) rotate(45deg); }
+    .move-button.down::before { transform: translateY(-2px) rotate(225deg); }
     .status-list small { color: var(--vscode-descriptionForeground); } .switch { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
     footer { margin-top: 20px; font-size: .85rem; color: var(--vscode-descriptionForeground); }
   </style></head><body><main>
@@ -281,8 +289,9 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
         const row = document.createElement('li'), name = document.createElement('span');
         row.draggable = true; row.dataset.modelId = item.id; row.title = 'Drag to reorder';
         name.textContent = (index + 1) + '. ' + item.name + ' (' + item.provider + ')';
-        const up = document.createElement('button'), down = document.createElement('button');
-        up.type = down.type = 'button'; up.textContent = '↑'; down.textContent = '↓';
+        const actions = document.createElement('div'), up = document.createElement('button'), down = document.createElement('button');
+        actions.className = 'priority-actions'; up.className = 'move-button up'; down.className = 'move-button down';
+        up.type = down.type = 'button';
         up.title = 'Move up'; down.title = 'Move down';
         up.setAttribute('aria-label', 'Move ' + item.name + ' up');
         down.setAttribute('aria-label', 'Move ' + item.name + ' down');
@@ -300,7 +309,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
           const order = models.map(model => model.id), dragged = order.splice(source, 1)[0];
           order.splice(index, 0, dragged); submitOrder(order);
         });
-        row.append(name, up, down); priorityList.append(row);
+        actions.append(up, down); row.append(name, actions); priorityList.append(row);
       });
       if (models.length < 2) { const row = document.createElement('li'); row.textContent = models.length ? 'Add another verified free model to set fallback priority.' : 'No verified free models are available to order.'; priorityList.append(row); }
     }

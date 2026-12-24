@@ -3,6 +3,7 @@ import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider
 import type { AutocompletePreferences } from '../services/autocompletePreferences';
 
 const systemPrompt = 'Complete the code at the cursor. Return only the exact text to insert. Do not repeat existing prefix or suffix. Do not use Markdown fences or explanations. Keep the completion concise and respect the surrounding language and style.';
+export type SuggestionActivity = 'requesting' | 'suggested' | 'failed' | 'idle';
 
 export function completionPrompt(document: Pick<vscode.TextDocument, 'lineAt' | 'lineCount' | 'languageId'>, position: vscode.Position): { prompt: string; linePrefix: string } {
   const start = Math.max(0, position.line - 80);
@@ -37,7 +38,13 @@ function waitForPause(ms: number, token: vscode.CancellationToken): Promise<bool
 
 export class FreeInlineCompletionProvider implements vscode.InlineCompletionItemProvider {
   private lastRequestAt = 0;
-  constructor(private readonly models: FreeLanguageModelProvider, private readonly preferences: AutocompletePreferences) {}
+  private activeRequests = 0;
+  constructor(private readonly models: FreeLanguageModelProvider, private readonly preferences: AutocompletePreferences, private readonly onActivity: (activity: SuggestionActivity, modelName: string) => void = () => {}) {}
+
+  private finish(activity: SuggestionActivity, modelName: string) {
+    this.activeRequests--;
+    if (this.activeRequests === 0) this.onActivity(activity, modelName);
+  }
 
   async provideInlineCompletionItems(document: vscode.TextDocument, position: vscode.Position, context: vscode.InlineCompletionContext, token: vscode.CancellationToken): Promise<vscode.InlineCompletionItem[]> {
     const config = vscode.workspace.getConfiguration('freeLlm');
@@ -53,15 +60,22 @@ export class FreeInlineCompletionProvider implements vscode.InlineCompletionItem
     const { prompt, linePrefix } = completionPrompt(document, position);
     if (!linePrefix.trim() && context.triggerKind === vscode.InlineCompletionTriggerKind.Automatic) return [];
     this.lastRequestAt = Date.now();
+    this.activeRequests++;
+    this.onActivity('requesting', model.name);
     let output = '';
     try {
       await this.models.provideLanguageModelChatResponse(model,
         [{ role: vscode.LanguageModelChatMessageRole.User, name: undefined, content: [new vscode.LanguageModelTextPart(prompt)] }],
         { toolMode: vscode.LanguageModelChatToolMode.Auto, modelOptions: { systemPrompt, maxOutputTokens: 160, freeLlmAutocomplete: true } },
         { report: part => { if (part instanceof vscode.LanguageModelTextPart) output += part.value; } }, token);
-    } catch { return []; }
-    if (token.isCancellationRequested || document.version !== version) return [];
-    const text = cleanCompletion(output, linePrefix);
-    return text ? [new vscode.InlineCompletionItem(text, new vscode.Range(position, position))] : [];
+      if (token.isCancellationRequested || document.version !== version) { this.finish('idle', model.name); return []; }
+      const text = cleanCompletion(output, linePrefix);
+      const items = text ? [new vscode.InlineCompletionItem(text, new vscode.Range(position, position))] : [];
+      this.finish(text ? 'suggested' : 'idle', model.name);
+      return items;
+    } catch {
+      this.finish(token.isCancellationRequested ? 'idle' : 'failed', model.name);
+      return [];
+    }
   }
 }

@@ -4,10 +4,10 @@ Use verified free third-party models and installed local Ollama models in VS Cod
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.13.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.16.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.13.vsix
+   code --install-extension free-llm-model-provider-0.2.16.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
@@ -34,6 +34,8 @@ Open **Free LLM: Open Providers**, choose a **First model** in the autocomplete 
 To adjust network timeouts, expand **Advanced · Request timeout** in **Connect providers**. Enter milliseconds from 1,000 to 300,000 and select **Save timeout**. The default is 60,000 milliseconds.
 
 To hide this extension's models from the Copilot Chat and Agent picker, turn off **Show verified free models in Copilot Chat and Agent** above the tabs. Inline autocomplete remains available. The **Free LLM Providers** status bar button opens this panel.
+
+The status bar button also shows autocomplete activity: a sparkle when ready, a spinner while requesting a suggestion, a brief check when a suggestion is ready, and a warning after a failed request. A slashed circle means autocomplete is off. Hover for the selected model and status details; click to open the panel. The indicator describes this extension's requests, not Copilot's own completions.
 
 ## Supported providers and free access
 
