@@ -4,6 +4,7 @@ import type { ProviderRegistry } from '../providers/providerRegistry';
 import type { CredentialManager } from '../services/credentialManager';
 import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
 import type { ProviderId } from '../types';
+import type { AutocompletePreferences } from '../services/autocompletePreferences';
 
 type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
@@ -11,13 +12,13 @@ export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private queue: Promise<void> = Promise.resolve();
   private lastStatus: Record<string, string> = {};
-  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly models: FreeLanguageModelProvider) {}
+  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly models: FreeLanguageModelProvider, private readonly autocomplete: AutocompletePreferences, private readonly version = 'development') {}
 
   show() {
     if (this.panel) { this.panel.reveal(); return; }
     const panel = vscode.window.createWebviewPanel('freeLlm.providers', 'Free LLM Providers', vscode.ViewColumn.One, { enableScripts: true, retainContextWhenHidden: true });
     this.panel = panel;
-    panel.webview.html = renderPanel(this.registry, panel.webview.cspSource);
+    panel.webview.html = renderPanel(this.registry, panel.webview.cspSource, this.version);
     panel.onDidDispose(() => { if (this.panel === panel) this.panel = undefined; });
     panel.webview.onDidReceiveMessage((message: PanelMessage) => {
       this.queue = this.queue.then(() => this.handle(message)).catch(() => {
@@ -48,8 +49,8 @@ export class ProviderPanel implements vscode.Disposable {
       const valid = this.models.list().some(model => model.id === message.modelId);
       const config = vscode.workspace.getConfiguration('freeLlm');
       // Persist the user's toggle even before a model is available. Inference still requires a verified model.
-      await config.update('autocompleteEnabled', message.enabled, vscode.ConfigurationTarget.Global);
-      if (valid || !message.modelId) await config.update('autocompleteModel', message.modelId, vscode.ConfigurationTarget.Global);
+      await this.autocomplete.setEnabled(message.enabled);
+      if (valid || !message.modelId) await this.autocomplete.setModel(message.modelId);
       if (valid) {
         const ordered = [message.modelId, ...this.models.list().map(model => model.id).filter(id => id !== message.modelId)];
         const priority = config.get<string[]>('modelPriority', []);
@@ -60,6 +61,7 @@ export class ProviderPanel implements vscode.Disposable {
         await config.update('modelPriority', ordered, vscode.ConfigurationTarget.Global);
       }
       await this.publish();
+      await this.panel?.webview.postMessage({ type: 'notice', text: 'Autocomplete choice saved.' });
       return;
     }
     if (message.type === 'priority') {
@@ -70,9 +72,7 @@ export class ProviderPanel implements vscode.Disposable {
       const order = [...requested, ...available.filter(id => !requested.includes(id))];
       const config = vscode.workspace.getConfiguration('freeLlm');
       await config.update('modelPriority', order, vscode.ConfigurationTarget.Global);
-      if (order[0] && config.get<string>('autocompleteModel', '') !== order[0]) {
-        await config.update('autocompleteModel', order[0], vscode.ConfigurationTarget.Global);
-      }
+      if (order[0] && this.autocomplete.model() !== order[0]) await this.autocomplete.setModel(order[0]);
       await this.publish();
       return;
     }
@@ -110,13 +110,13 @@ export class ProviderPanel implements vscode.Disposable {
       models: this.models.list().filter(m => m.provider === adapter.id).map(m => m.name)
     })));
     const config = vscode.workspace.getConfiguration('freeLlm');
-    const chosen = config.get<string>('autocompleteModel', '');
+    const chosen = this.autocomplete.model();
     const available = this.models.list().some(model => model.id === chosen);
     const listed = this.models.list();
     const priority = config.get<string[]>('modelPriority', []);
     const rank = new Map(priority.map((id, index) => [id, index]));
     const sorted = listed.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => ({ id: item.model.id, name: item.model.name, provider: item.model.provider }));
-    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: config.get<boolean>('autocompleteEnabled', false), autocompleteModel: chosen, autocompleteModelAvailable: available, autocompleteModels: sorted });
+    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: this.autocomplete.enabled(), autocompleteModel: chosen, autocompleteModelAvailable: available, autocompleteModels: sorted });
   }
 
   dispose() { this.panel?.dispose(); }
@@ -126,7 +126,7 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
 }
 
-export function renderPanel(registry: ProviderRegistry, cspSource: string): string {
+export function renderPanel(registry: ProviderRegistry, cspSource: string, version = 'development'): string {
   const nonce = randomBytes(16).toString('base64');
   const providerOptions = registry.adapters.map(adapter => `<option value="${escapeHtml(adapter.id)}">${escapeHtml(adapter.label)}</option>`).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -154,7 +154,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
     .status-list small { color: var(--vscode-descriptionForeground); } .switch { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
     footer { margin-top: 20px; font-size: .85rem; color: var(--vscode-descriptionForeground); }
   </style></head><body><main>
-    <h1>Free LLM Providers</h1><p class="muted">Manage keys and choose how verified free models are used in Chat and inline autocomplete.</p>
+    <h1>Free LLM Providers <small class="muted">v${escapeHtml(version)}</small></h1><p class="muted">Manage keys and choose how verified free models are used in Chat and inline autocomplete.</p>
     <div class="toolbar"><span id="summary" aria-live="polite">Checking providers…</span><button id="refresh" type="button">Refresh models</button></div>
     <section id="autocomplete-controls" class="card">
       <h2>Inline autocomplete</h2><div class="stack"><label for="autocomplete-model">First model</label>

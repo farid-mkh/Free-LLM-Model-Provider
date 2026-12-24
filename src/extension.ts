@@ -6,18 +6,20 @@ import { testModel } from './services/modelHealthCheck';
 import { ProviderError } from './types';
 import { ProviderPanel } from './ui/providerPanel';
 import { FreeInlineCompletionProvider } from './autocomplete/inlineCompletionProvider';
+import { AutocompletePreferences } from './services/autocompletePreferences';
 
 export async function activate(context: vscode.ExtensionContext) {
   const registry = new ProviderRegistry(), credentials = new CredentialManager(context.secrets);
   const timeout = () => vscode.workspace.getConfiguration('freeLlm').get<number>('requestTimeoutMs', 60000);
   const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []), () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('showInCopilot', true));
-  const panel = new ProviderPanel(registry, credentials, provider);
+  const autocompletePreferences = new AutocompletePreferences(context.globalState);
+  const panel = new ProviderPanel(registry, credentials, provider, autocompletePreferences, String(context.extension.packageJSON.version));
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
   statusBar.command = 'freeLlm.openProviders';
   statusBar.tooltip = 'Open Free LLM provider setup, API keys, and model order';
   const updateCount = () => { statusBar.text = `$(sparkle) Free LLM Providers (${provider.list().length})`; };
   updateCount(); statusBar.show();
-  context.subscriptions.push(provider, panel, statusBar, provider.onDidChangeLanguageModelChatInformation(updateCount), vscode.lm.registerLanguageModelChatProvider('free-llm', provider), vscode.languages.registerInlineCompletionItemProvider({ scheme: 'file' }, new FreeInlineCompletionProvider(provider)));
+  context.subscriptions.push(provider, panel, statusBar, provider.onDidChangeLanguageModelChatInformation(updateCount), vscode.lm.registerLanguageModelChatProvider('free-llm', provider), vscode.languages.registerInlineCompletionItemProvider({ scheme: 'file' }, new FreeInlineCompletionProvider(provider, autocompletePreferences)));
   context.subscriptions.push(
     vscode.commands.registerCommand('freeLlm.openProviders', () => panel.show()),
     vscode.commands.registerCommand('freeLlm.configureProvider', () => panel.show()),

@@ -5,10 +5,11 @@ import { ProviderRegistry } from '../src/providers/providerRegistry';
 
 describe('provider setup panel', () => {
   it('renders two tabs with one key field and a restrictive CSP', () => {
-    const html = renderPanel(new ProviderRegistry(), 'vscode-webview-resource:');
+    const html = renderPanel(new ProviderRegistry(), 'vscode-webview-resource:', '0.2.10');
     for (const id of ['openrouter', 'llm7', 'opencode', 'gemini', 'groq', 'cerebras']) {
       expect(html).toContain(`<option value="${id}">`);
     }
+    expect(html).toContain('v0.2.10');
     expect(html).toContain('id="tab-keys"');
     expect(html).toContain('id="tab-order"');
     expect(html.match(/<input id="key" type="password"/g)).toHaveLength(1);

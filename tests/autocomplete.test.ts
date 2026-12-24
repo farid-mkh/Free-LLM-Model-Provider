@@ -20,7 +20,7 @@ describe('inline autocomplete', () => {
   it('does not request suggestions until enabled with a verified model', async () => {
     vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({ get: (name: string) => name === 'autocompleteEnabled' ? false : '' } as any);
     const model = { provideLanguageModelChatInformation: vi.fn(), provideLanguageModelChatResponse: vi.fn() } as any;
-    const result = await new FreeInlineCompletionProvider(model).provideInlineCompletionItems({} as any, {} as any, {} as any, { isCancellationRequested: false } as any);
+    const result = await new FreeInlineCompletionProvider(model, { enabled: () => false, model: () => '' } as any).provideInlineCompletionItems({} as any, {} as any, {} as any, { isCancellationRequested: false } as any);
     expect(result).toEqual([]);
     expect(model.provideLanguageModelChatResponse).not.toHaveBeenCalled();
   });

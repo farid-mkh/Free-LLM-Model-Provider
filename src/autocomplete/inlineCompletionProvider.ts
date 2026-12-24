@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
+import type { AutocompletePreferences } from '../services/autocompletePreferences';
 
 const systemPrompt = 'Complete the code at the cursor. Return only the exact text to insert. Do not repeat existing prefix or suffix. Do not use Markdown fences or explanations. Keep the completion concise and respect the surrounding language and style.';
 
@@ -36,12 +37,12 @@ function waitForPause(ms: number, token: vscode.CancellationToken): Promise<bool
 
 export class FreeInlineCompletionProvider implements vscode.InlineCompletionItemProvider {
   private lastRequestAt = 0;
-  constructor(private readonly models: FreeLanguageModelProvider) {}
+  constructor(private readonly models: FreeLanguageModelProvider, private readonly preferences: AutocompletePreferences) {}
 
   async provideInlineCompletionItems(document: vscode.TextDocument, position: vscode.Position, context: vscode.InlineCompletionContext, token: vscode.CancellationToken): Promise<vscode.InlineCompletionItem[]> {
     const config = vscode.workspace.getConfiguration('freeLlm');
-    if (!config.get<boolean>('autocompleteEnabled', false) || token.isCancellationRequested) return [];
-    const id = config.get<string>('autocompleteModel', '');
+    if (!this.preferences.enabled() || token.isCancellationRequested) return [];
+    const id = this.preferences.model();
     const model = this.models.getModelInformation(id);
     if (!model || document.uri.scheme !== 'file' || document.isClosed) return [];
     if (context.triggerKind === vscode.InlineCompletionTriggerKind.Automatic) {

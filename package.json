@@ -1,6 +1,6 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.2.8",
+  "version": "0.2.10",
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p .",
@@ -83,16 +83,6 @@
           "type": "boolean",
           "default": true,
           "description": "On rate limits before any output, try compatible verified free models in your configured priority order. Never uses paid models."
-        },
-        "freeLlm.autocompleteEnabled": {
-          "type": "boolean",
-          "default": false,
-          "description": "Enable inline code suggestions using the selected verified free model."
-        },
-        "freeLlm.autocompleteModel": {
-          "type": "string",
-          "default": "",
-          "description": "Model ID for inline code suggestions. Select in Free LLM Providers."
         },
         "freeLlm.autocompleteDebounceMs": {
           "type": "number",
