@@ -31,3 +31,21 @@ it('accepts a reordered subset when the live catalog changes', async () => {
   expect(values.modelPriority).toEqual(['b', 'a', 'c']);
   expect(values.autocompleteModel).toBe('b');
 });
+
+it('keeps the autocomplete toggle enabled when its saved model is temporarily unavailable', async () => {
+  values.autocompleteModel = 'a'; values.autocompleteEnabled = true;
+  postMessage.mockClear();
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [] } as any);
+  panel.show();
+  await (panel as any).publish();
+  const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
+  expect(state?.autocompleteEnabled).toBe(true);
+  expect(state?.autocompleteModel).toBe('a');
+  expect(state?.autocompleteModelAvailable).toBe(false);
+  receive?.({ type: 'autocomplete', enabled: false, modelId: 'a' });
+  await (panel as any).queue;
+  receive?.({ type: 'autocomplete', enabled: true, modelId: 'a' });
+  await (panel as any).queue;
+  expect(values.autocompleteEnabled).toBe(true);
+  expect(values.autocompleteModel).toBe('a');
+});

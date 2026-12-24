@@ -46,9 +46,10 @@ export class ProviderPanel implements vscode.Disposable {
     if (message.type === 'autocomplete') {
       if (typeof message.enabled !== 'boolean' || typeof message.modelId !== 'string') return;
       const valid = this.models.list().some(model => model.id === message.modelId);
-      if (message.enabled && !valid) { await this.panel?.webview.postMessage({ type: 'notice', text: 'Choose a verified free model before enabling autocomplete.' }); await this.publish(); return; }
       const config = vscode.workspace.getConfiguration('freeLlm');
-      await config.update('autocompleteModel', valid ? message.modelId : '', vscode.ConfigurationTarget.Global);
+      const savedModel = config.get<string>('autocompleteModel', '');
+      if (message.enabled && !valid && (!message.modelId || message.modelId !== savedModel)) { await this.panel?.webview.postMessage({ type: 'notice', text: 'Choose a verified free model before enabling autocomplete.' }); await this.publish(); return; }
+      if (valid || !message.modelId) await config.update('autocompleteModel', message.modelId, vscode.ConfigurationTarget.Global);
       if (valid) {
         const ordered = [message.modelId, ...this.models.list().map(model => model.id).filter(id => id !== message.modelId)];
         const priority = config.get<string[]>('modelPriority', []);
@@ -58,7 +59,7 @@ export class ProviderPanel implements vscode.Disposable {
         }));
         await config.update('modelPriority', ordered, vscode.ConfigurationTarget.Global);
       }
-      await config.update('autocompleteEnabled', message.enabled && valid, vscode.ConfigurationTarget.Global);
+      await config.update('autocompleteEnabled', message.enabled, vscode.ConfigurationTarget.Global);
       await this.publish();
       return;
     }
@@ -116,7 +117,7 @@ export class ProviderPanel implements vscode.Disposable {
     const priority = config.get<string[]>('modelPriority', []);
     const rank = new Map(priority.map((id, index) => [id, index]));
     const sorted = listed.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => ({ id: item.model.id, name: item.model.name, provider: item.model.provider }));
-    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: available && config.get<boolean>('autocompleteEnabled', false), autocompleteModel: available ? chosen : '', autocompleteModels: sorted });
+    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: config.get<boolean>('autocompleteEnabled', false), autocompleteModel: chosen, autocompleteModelAvailable: available, autocompleteModels: sorted });
   }
 
   dispose() { this.panel?.dispose(); }
@@ -158,7 +159,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
     <div class="toolbar"><span id="summary" aria-live="polite">Checking providers…</span><button id="refresh" type="button">Refresh models</button></div>
     <section id="autocomplete-controls" class="card">
       <h2>Inline autocomplete</h2><div class="stack"><label for="autocomplete-model">First model</label>
-      <select id="autocomplete-model"><option value="">Choose a verified free model</option></select></div>
+      <select id="autocomplete-model"><option value="">Choose a verified free model</option></select><span id="autocomplete-status" class="muted" role="status"></span></div>
       <label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
       <p class="muted">Autocomplete always tries the verified free alternatives below if the first model is rate limited before any suggestion appears.</p>
       <h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
@@ -276,7 +277,11 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
       for (const item of message.autocompleteModels) {
         const option = document.createElement('option'); option.value = item.id; option.textContent = item.name + ' (' + item.provider + ')'; firstModel.append(option);
       }
-      firstModel.value = message.autocompleteModel; autocompleteEnabled.checked = message.autocompleteEnabled && !!message.autocompleteModel;
+      if (message.autocompleteModel && !message.autocompleteModelAvailable) {
+        const unavailable = document.createElement('option'); unavailable.value = message.autocompleteModel; unavailable.textContent = message.autocompleteModel + ' (temporarily unavailable)'; firstModel.append(unavailable);
+      }
+      firstModel.value = message.autocompleteModel; autocompleteEnabled.checked = message.autocompleteEnabled;
+      byId('autocomplete-status').textContent = message.autocompleteModel && !message.autocompleteModelAvailable ? 'Selected model is unavailable right now. Autocomplete will resume when it is verified free again.' : '';
       fallback.checked = message.fallbackEnabled; showCopilot.checked = message.showInCopilot;
       renderPriority(message.autocompleteModels);
       if (notice.textContent === 'Saving model order…') notice.textContent = 'Model order saved.';

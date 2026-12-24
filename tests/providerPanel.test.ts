@@ -21,6 +21,7 @@ describe('provider setup panel', () => {
     expect(html).toContain('row.draggable = true');
     expect(html).toContain('Saving model order…');
     expect(html).toContain('Model order saved.');
+    expect(html).toContain('temporarily unavailable');
     expect(html).toContain('******** (saved; type to replace)');
     expect(html).toContain('renderPriority(message.autocompleteModels)');
     expect(html.indexOf('id="autocomplete-controls"')).toBeLessThan(html.indexOf('class="tabs"'));
