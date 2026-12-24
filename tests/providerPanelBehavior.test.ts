@@ -1,0 +1,24 @@
+import { it, expect, vi } from 'vitest';
+let receive: ((message: unknown) => void) | undefined;
+const values: Record<string, unknown> = { modelPriority: [], autocompleteModel: '' };
+const config = { get: (name: string, fallback: unknown) => values[name] ?? fallback, update: vi.fn(async (name: string, value: unknown) => { values[name] = value; }) };
+const postMessage = vi.fn(async (_message: any) => true);
+vi.mock('vscode', () => ({
+  ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
+  workspace: { getConfiguration: () => config },
+  window: { createWebviewPanel: () => ({ webview: { cspSource: 'vscode-resource:', html: '', postMessage, onDidReceiveMessage: (callback: (message: unknown) => void) => { receive = callback; } }, onDidDispose: () => {}, reveal: () => {}, dispose: () => {} }) }
+}));
+import { ProviderPanel } from '../src/ui/providerPanel';
+import { ProviderRegistry } from '../src/providers/providerRegistry';
+import type { Model } from '../src/types';
+const models = ['a', 'b', 'c'].map(id => ({ id, provider: 'openrouter', remoteId: id, name: id, maxInputTokens: 100, maxOutputTokens: 10, tools: false, detail: '' })) as Model[];
+it('saves a complete reordered list and makes its top model the autocomplete primary', async () => {
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any);
+  panel.show();
+  receive?.({ type: 'priority', order: ['c', 'a', 'b'] });
+  await (panel as any).queue;
+  expect(values.modelPriority).toEqual(['c', 'a', 'b']);
+  expect(values.autocompleteModel).toBe('c');
+  const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
+  expect(state?.autocompleteModels.map((model: { id: string }) => model.id)).toEqual(['c', 'a', 'b']);
+});

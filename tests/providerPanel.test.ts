@@ -16,9 +16,11 @@ describe('provider setup panel', () => {
     expect(html).toContain("script-src 'nonce-");
     expect(html).toContain('type="password"');
     expect(html).toContain('autocomplete="off"');
-    expect(html).toContain('Alternative model priority');
+    expect(html).toContain('Model priority');
     expect(html).toContain('priority-list');
     expect(html).toContain('row.draggable = true');
+    expect(html).toContain('******** (saved; type to replace)');
+    expect(html).toContain('const orderedModels = message.autocompleteModels');
     expect(html.indexOf('id="autocomplete-controls"')).toBeLessThan(html.indexOf('class="tabs"'));
     expect(html).toContain('id="show-copilot"');
     expect(html.indexOf('<h2>Chat fallback</h2>')).toBeLessThan(html.indexOf('class="tabs"'));
