@@ -1,0 +1,10 @@
+.vscode/**
+.github/**
+tests/**
+src/**
+node_modules/**
+yarn.lock
+*.vsix
+*.tsbuildinfo
+.gitignore
+tsconfig.json

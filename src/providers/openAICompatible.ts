@@ -1,0 +1,71 @@
+import { ProviderError, type ChatMessage, type Model } from '../types';
+export function freePrice(record: unknown): boolean {
+  const p = record as Record<string, unknown> | null;
+  if (!p || typeof p !== 'object') return false;
+  const keys = ['prompt', 'completion', 'request', 'image', 'input', 'output'];
+  const present = keys.filter(k => p[k] !== undefined);
+  return present.includes('prompt') && present.includes('completion') && present.every(k => p[k] === 0 || p[k] === '0');
+}
+export async function fetchJson(url: string, key: string | undefined, signal: AbortSignal): Promise<any> {
+  let response: Response;
+  try { response = await fetch(url, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal }); }
+  catch (e) { throw transportError(e); }
+  if (!response.ok) throw httpError(response);
+  try { return await response.json(); } catch { throw new ProviderError('protocol', 'Invalid provider JSON response'); }
+}
+export function httpError(response: Response): ProviderError {
+  if (response.status === 401 || response.status === 403) return new ProviderError('auth', 'Provider rejected the API key or account access.');
+  if (response.status === 429) return new ProviderError('rate_limit', 'Provider quota or rate limit reached.', response.headers.get('retry-after') ?? undefined);
+  return new ProviderError('provider', `Provider returned HTTP ${response.status}.`);
+}
+function transportError(error: unknown): ProviderError {
+  if (error instanceof Error && error.name === 'AbortError') return new ProviderError('cancelled', 'Request cancelled or timed out.');
+  return new ProviderError('provider', 'Provider connection failed.');
+}
+export class ChatSseParser {
+  private buffer = ''; private calls = new Map<number, { id: string; name: string; arguments: string }>(); private ended = false;
+  constructor(private readonly emit: (part: { text?: string; call?: { id: string; name: string; input: object } }) => void) {}
+  push(chunk: string) {
+    this.buffer = (this.buffer + chunk).replace(/\r\n/g, '\n');
+    let at: number;
+    while ((at = this.buffer.indexOf('\n\n')) >= 0) {
+      const event = this.buffer.slice(0, at); this.buffer = this.buffer.slice(at + 2);
+      const data = event.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+      if (!data) continue;
+      if (data === '[DONE]') { this.ended = true; continue; }
+      let payload: any;
+      try { payload = JSON.parse(data); } catch { throw new ProviderError('protocol', 'Malformed streaming response.'); }
+      if (payload.error) throw new ProviderError('provider', 'Provider reported a streaming error.');
+      const delta = payload.choices?.[0]?.delta;
+      if (typeof delta?.content === 'string' && delta.content) this.emit({ text: delta.content });
+      for (const call of delta?.tool_calls ?? []) {
+        const index = call.index;
+        if (typeof index !== 'number') throw new ProviderError('protocol', 'Tool call lacks an index.');
+        const prior = this.calls.get(index) ?? { id: '', name: '', arguments: '' };
+        prior.id += call.id ?? ''; prior.name += call.function?.name ?? ''; prior.arguments += call.function?.arguments ?? '';
+        this.calls.set(index, prior);
+      }
+    }
+  }
+  finish() {
+    if (!this.ended) throw new ProviderError('protocol', 'Streaming response ended without completion marker.');
+    for (const call of this.calls.values()) {
+      if (!call.id || !call.name) throw new ProviderError('protocol', 'Incomplete tool call.');
+      let input: object;
+      try { input = JSON.parse(call.arguments || '{}'); } catch { throw new ProviderError('protocol', 'Invalid tool call arguments.'); }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ProviderError('protocol', 'Invalid tool call input.');
+      this.emit({ call: { id: call.id, name: call.name, input } });
+    }
+  }
+}
+export async function streamChat(url: string, model: Model, messages: ChatMessage[], tools: object[], toolChoice: 'auto' | 'required' | undefined, key: string | undefined, signal: AbortSignal, emit: (part: { text?: string; call?: { id: string; name: string; input: object } }) => void) {
+  let response: Response;
+  try { response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ model: model.remoteId, messages, stream: true, ...(tools.length ? { tools, tool_choice: toolChoice ?? 'auto' } : {}) }), signal }); }
+  catch (e) { throw transportError(e); }
+  if (!response.ok) throw httpError(response);
+  if (!response.body) throw new ProviderError('protocol', 'Provider returned no stream.');
+  const reader = response.body.getReader(), decoder = new TextDecoder(), parser = new ChatSseParser(emit);
+  try { while (true) { const { done, value } = await reader.read(); if (done) break; parser.push(decoder.decode(value, { stream: true })); } parser.push(decoder.decode()); parser.finish(); }
+  catch (e) { if (signal.aborted) throw new ProviderError('cancelled', 'Request cancelled or timed out.'); throw e; }
+  finally { reader.releaseLock(); }
+}

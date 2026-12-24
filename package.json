@@ -1,0 +1,80 @@
+{
+  "name": "free-llm-model-provider",
+  "version": "0.1.0",
+  "main": "./dist/extension.js",
+  "scripts": {
+    "compile": "tsc -p .",
+    "build": "yarn compile && esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js",
+    "test": "vitest run",
+    "package": "yarn build && vsce package --no-dependencies"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "description": "Verified free third-party models in the native VS Code language model picker",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/vscode": "^1.150.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "free-llm-models": "github:open-free-llm-api/free-llm-models"
+  },
+  "displayName": "Free LLM Model Provider",
+  "publisher": "free-llm",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "categories": [
+    "AI"
+  ],
+  "contributes": {
+    "languageModelChatProviders": [
+      {
+        "vendor": "free-llm",
+        "displayName": "Free LLM Model Provider"
+      }
+    ],
+    "commands": [
+      {
+        "command": "freeLlm.configureProvider",
+        "title": "Free LLM: Configure Provider"
+      },
+      {
+        "command": "freeLlm.refreshModels",
+        "title": "Free LLM: Refresh Models"
+      },
+      {
+        "command": "freeLlm.testModel",
+        "title": "Free LLM: Test Model"
+      },
+      {
+        "command": "freeLlm.manageApiKeys",
+        "title": "Free LLM: Manage API Keys"
+      },
+      {
+        "command": "freeLlm.showProviderStatus",
+        "title": "Free LLM: Show Provider Status"
+      }
+    ],
+    "configuration": {
+      "title": "Free LLM Model Provider",
+      "properties": {
+        "freeLlm.requestTimeoutMs": {
+          "type": "number",
+          "default": 60000,
+          "minimum": 1000,
+          "maximum": 300000,
+          "description": "Maximum time for provider requests in milliseconds."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+import { describe, it, expect, vi } from 'vitest';
+vi.mock('vscode', () => ({ LanguageModelChatMessageRole: { User: 1, Assistant: 2 }, LanguageModelTextPart: class { constructor(public value: string) {} }, LanguageModelToolCallPart: class { constructor(public callId: string, public name: string, public input: object) {} }, LanguageModelToolResultPart: class { constructor(public callId: string, public content: object[]) {} } }));
+import * as vscode from 'vscode';
+import { convertMessages, approximateTokens } from '../src/copilot/languageModelProvider';
+describe('VS Code conversion', () => {
+  it('preserves system, user, assistant tool calls, and tool results', () => {
+    const messages = [
+      { role: 1, name: undefined, content: [new vscode.LanguageModelTextPart('Hello')] },
+      { role: 2, name: undefined, content: [new vscode.LanguageModelToolCallPart('c1', 'read', { path: '/x' })] },
+      { role: 1, name: undefined, content: [new vscode.LanguageModelToolResultPart('c1', [new vscode.LanguageModelTextPart('data')])] }
+    ] as vscode.LanguageModelChatRequestMessage[];
+    expect(convertMessages(messages, 'Instructions')).toEqual([
+      { role: 'system', content: 'Instructions' }, { role: 'user', content: 'Hello' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{"path":"/x"}' } }] },
+      { role: 'tool', tool_call_id: 'c1', content: 'data' }
+    ]);
+  });
+  it('counts UTF-8 bytes approximately', () => expect(approximateTokens('hello')).toBe(3));
+});
