@@ -37,7 +37,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   private models = new Map<string, Model>();
   private readonly change = new vscode.EventEmitter<void>();
   readonly onDidChangeLanguageModelChatInformation = this.change.event;
-  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number) {}
+  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number, private readonly fallbackEnabled: () => boolean = () => false) {}
   async refresh(): Promise<Record<string, string>> {
     const discovered = new Map<string, Model>();
     const statuses: Record<string, string> = {};
@@ -61,24 +61,52 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   async provideLanguageModelChatResponse(info: vscode.LanguageModelChatInformation, messages: readonly vscode.LanguageModelChatRequestMessage[], options: vscode.ProvideLanguageModelChatResponseOptions, progress: vscode.Progress<vscode.LanguageModelResponsePart>, token: vscode.CancellationToken): Promise<void> {
     const model = this.models.get(info.id);
     if (!model) throw new ProviderError('provider', 'Model is unavailable. Refresh Models to verify it again.');
-    const adapter = this.registry.get(model.provider), key = await this.credentials.get(model.provider);
-    if (adapter.requiresKey && !key) throw new ProviderError('auth', 'Configure the provider API key first.');
-    const verification = timedSignal(token, this.timeoutMs());
-    let current: Model | undefined;
-    try { current = (await adapter.discover(key, verification.signal)).find(item => item.id === model.id && item.remoteId === model.remoteId); }
-    finally { verification.dispose(); }
-    if (!current) throw new ProviderError('provider', 'Model is no longer verified free or available. Refresh Models.');
-    if (options.tools?.length && !current.tools) throw new ProviderError('protocol', 'This model does not support tools.');
     const tools = (options.tools ?? []).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema ?? { type: 'object', properties: {} } } }));
     const choice = options.toolMode === vscode.LanguageModelChatToolMode.Required ? 'required' : undefined;
     const input = convertMessages(messages, typeof options.modelOptions?.systemPrompt === 'string' ? options.modelOptions.systemPrompt : undefined);
-    const timed = timedSignal(token, this.timeoutMs());
-    try { await adapter.stream(model, input, tools, choice, key, timed.signal, part => {
-      if (part.text) progress.report(new vscode.LanguageModelTextPart(part.text));
-      if (part.call) progress.report(new vscode.LanguageModelToolCallPart(part.call.id, part.call.name, part.call.input));
-    }); }
-    catch (error) { if (timed.signal.aborted) throw new ProviderError(token.isCancellationRequested ? 'cancelled' : 'timeout', token.isCancellationRequested ? 'Request cancelled.' : 'Provider request timed out.'); throw error; }
-    finally { timed.dispose(); }
+    const estimatedInput = approximateTokens(JSON.stringify(input));
+    const needsTools = tools.length > 0 || input.some(message => message.role === 'tool' || !!message.tool_calls?.length);
+    const candidates = [model, ...(this.fallbackEnabled() ? this.list().filter(other => other.id !== model.id && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput).slice(0, 5) : [])];
+    let lastRateLimit: ProviderError | undefined;
+    for (const [index, candidate] of candidates.entries()) {
+      if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');
+      const adapter = this.registry.get(candidate.provider);
+      const key = await this.credentials.get(candidate.provider);
+      if (adapter.requiresKey && !key) {
+        if (index === 0) throw new ProviderError('auth', 'Configure the provider API key first.');
+        continue;
+      }
+      let emitted = false;
+      const timed = timedSignal(token, this.timeoutMs());
+      try {
+        // Recheck the exact ID before each request. Catalog failures never authorize a paid model.
+        const verified = (await adapter.discover(key, timed.signal)).find(item => item.id === candidate.id && item.remoteId === candidate.remoteId);
+        if (!verified) {
+          if (index === 0) throw new ProviderError('provider', 'Model is no longer verified free or available. Refresh Models.');
+          continue;
+        }
+        if (needsTools && !verified.tools) {
+          if (index === 0) throw new ProviderError('protocol', 'This model does not support tools.');
+          continue;
+        }
+        if (verified.maxInputTokens < estimatedInput) {
+          if (index === 0) throw new ProviderError('protocol', 'Request exceeds this model’s input limit.');
+          continue;
+        }
+        if (index > 0) vscode.window.showInformationMessage(`Free LLM: rate limit reached; using ${verified.name} (${adapter.label}) for this request.`);
+        await adapter.stream(verified, input, tools, choice, key, timed.signal, part => {
+          if (part.text) { emitted = true; progress.report(new vscode.LanguageModelTextPart(part.text)); }
+          if (part.call) { emitted = true; progress.report(new vscode.LanguageModelToolCallPart(part.call.id, part.call.name, part.call.input)); }
+        });
+        return;
+      } catch (error) {
+        if (timed.signal.aborted) throw new ProviderError(token.isCancellationRequested ? 'cancelled' : 'timeout', token.isCancellationRequested ? 'Request cancelled.' : 'Provider request timed out.');
+        if (!(error instanceof ProviderError) || error.kind !== 'rate_limit' || emitted || !this.fallbackEnabled()) throw error;
+        lastRateLimit = error;
+      } finally { timed.dispose(); }
+    }
+    if (lastRateLimit) throw new ProviderError('rate_limit', 'No eligible verified free fallback succeeded.', lastRateLimit.retryAfter);
+    throw new ProviderError('provider', 'No compatible verified free model is available.');
   }
   async provideTokenCount(_model: vscode.LanguageModelChatInformation, text: string | vscode.LanguageModelChatRequestMessage): Promise<number> {
     return approximateTokens(typeof text === 'string' ? text : text.content.map(p => p instanceof vscode.LanguageModelTextPart ? p.value : JSON.stringify(p)).join(''));

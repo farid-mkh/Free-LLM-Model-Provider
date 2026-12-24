@@ -5,7 +5,7 @@ import type { CredentialManager } from '../services/credentialManager';
 import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
 import type { ProviderId } from '../types';
 
-type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'fallback'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -30,6 +30,12 @@ export class ProviderPanel implements vscode.Disposable {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'ready') { await this.refresh(); return; }
     if (message.type === 'refresh') { await this.refresh(); return; }
+    if (message.type === 'fallback') {
+      if (typeof message.enabled !== 'boolean') return;
+      await vscode.workspace.getConfiguration('freeLlm').update('automaticFallback', message.enabled, vscode.ConfigurationTarget.Global);
+      await this.publish();
+      return;
+    }
     if (message.type !== 'save' && message.type !== 'remove') return;
     if (typeof message.provider !== 'string' || !this.registry.adapters.some(p => p.id === message.provider)) return;
     if (message.type === 'save') {
@@ -63,7 +69,7 @@ export class ProviderPanel implements vscode.Disposable {
       note: adapter.status,
       models: this.models.list().filter(m => m.provider === adapter.id).map(m => m.name)
     })));
-    await this.panel.webview.postMessage({ type: 'state', providers, total: this.models.list().length });
+    await this.panel.webview.postMessage({ type: 'state', providers, total: this.models.list().length, fallbackEnabled: vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', false) });
   }
 
   dispose() { this.panel?.dispose(); }
@@ -92,7 +98,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
       h1 { font-size: 1.65rem; margin: 0 0 8px; } h2 { font-size: 1.1rem; margin: 0; }
       p { line-height: 1.5; } .intro { color: var(--vscode-descriptionForeground); margin: 0 0 20px; }
       .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-      .summary { font-weight: 600; } #notice { min-height: 1.4em; color: var(--vscode-descriptionForeground); }
+      .summary { font-weight: 600; } .fallback { display: flex; align-items: center; gap: 8px; font-weight: 600; } .fallback input { flex: 0 0 auto; } .fallback-note { color: var(--vscode-descriptionForeground); font-size: .85rem; margin: 4px 0 16px; } #notice { min-height: 1.4em; color: var(--vscode-descriptionForeground); }
       .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
       .card { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 18px; background: var(--vscode-editorWidget-background); }
       .card-head { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
@@ -110,6 +116,8 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
     </style></head><body><main><h1>Free LLM Providers</h1>
     <p class="intro">Add provider keys, check free model availability, then select a verified model in VS Code Chat or Agent. Keys stay in VS Code SecretStorage and are never shown again here.</p>
     <div class="toolbar"><button id="refresh" type="button">Refresh models</button><span class="summary" id="summary" aria-live="polite">Checking providers…</span></div>
+    <label class="fallback"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
+    <p class="fallback-note">Off by default. Switches only before any answer or tool call appears. Never uses paid models.</p>
     <div id="notice" role="status" aria-live="polite"></div><div class="grid">${cards}</div>
     <footer>Only live models with verified zero pricing appear in the model picker. A saved key does not guarantee free access. Open Chat → Manage Language Models to change picker visibility.</footer>
     </main><script nonce="${nonce}">
@@ -118,6 +126,8 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
       const refresh = document.getElementById('refresh');
       const notice = document.getElementById('notice');
       const summary = document.getElementById('summary');
+      const fallback = document.getElementById('fallback');
+      fallback.addEventListener('change', () => vscode.postMessage({ type: 'fallback', enabled: fallback.checked }));
       function busy(value) { document.querySelectorAll('button').forEach(button => button.disabled = value); }
       refresh.addEventListener('click', () => { busy(true); vscode.postMessage({ type: 'refresh' }); });
       cards.forEach(card => {
@@ -136,6 +146,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string): stri
         if (message.type === 'notice') { notice.textContent = message.text; busy(false); return; }
         if (message.type === 'loading') { summary.textContent = 'Checking live provider catalogs…'; busy(true); return; }
         if (message.type !== 'state') return;
+        fallback.checked = message.fallbackEnabled;
         summary.textContent = message.total + ' verified free model' + (message.total === 1 ? '' : 's') + ' available';
         for (const provider of message.providers) {
           const card = cards.find(c => c.dataset.provider === provider.id); if (!card) continue;

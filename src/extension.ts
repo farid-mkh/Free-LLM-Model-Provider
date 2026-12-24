@@ -9,7 +9,7 @@ import { ProviderPanel } from './ui/providerPanel';
 export async function activate(context: vscode.ExtensionContext) {
   const registry = new ProviderRegistry(), credentials = new CredentialManager(context.secrets);
   const timeout = () => vscode.workspace.getConfiguration('freeLlm').get<number>('requestTimeoutMs', 60000);
-  const provider = new FreeLanguageModelProvider(registry, credentials, timeout);
+  const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', false));
   const panel = new ProviderPanel(registry, credentials, provider);
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBar.command = 'freeLlm.openProviders';
