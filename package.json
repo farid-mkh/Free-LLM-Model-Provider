@@ -1,6 +1,7 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.2.22",
+  "version": "0.2.23",
+  "icon": "assets/icon.png",
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p .",
