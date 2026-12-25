@@ -8,10 +8,20 @@
     "test": "vitest run",
     "package": "yarn build && vsce package --no-dependencies"
   },
-  "keywords": [],
+  "keywords": [
+    "copilot",
+    "free llm",
+    "autocomplete",
+    "ollama",
+    "language models"
+  ],
   "author": "",
   "license": "MIT",
-  "description": "Verified free third-party models in the native VS Code language model picker",
+  "description": "Free AI models for GitHub Copilot Chat and VS Code autocomplete, with automatic fallback.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/farid-mkh/Free-LLM-Model-Provider.git"
+  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/vscode": "^1.150.0",
@@ -25,7 +35,7 @@
     "free-llm-models": "github:open-free-llm-api/free-llm-models"
   },
   "displayName": "Free LLM Model Provider",
-  "publisher": "free-llm",
+  "publisher": "farid-mkhtri",
   "engines": {
     "vscode": "^1.150.0"
   },

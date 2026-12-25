@@ -4,11 +4,16 @@ Use verified free third-party models and installed local Ollama models in VS Cod
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.22.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Clone this repository and build an installable VSIX:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.22.vsix
+   git clone https://github.com/farid-mkh/Free-LLM-Model-Provider.git
+   cd Free-LLM-Model-Provider
+   yarn install
+   yarn package
    ```
+
+   Install the generated `free-llm-model-provider-*.vsix` using **Extensions: Install from VSIX...** in the Command Palette, or run `code --install-extension free-llm-model-provider-<version>.vsix` with the generated filename. If a VSIX is published in [GitHub Releases](https://github.com/farid-mkh/Free-LLM-Model-Provider/releases), you can download and install it instead.
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
 3. Run **Free LLM: Open Providers**, or click **Free LLM** in the status bar. In **Connect providers**, choose a provider and use its **Get API key** link to open the official key page. Paste its key and select **Check and save key**. The extension saves a new key only if the provider exposes at least one verified free model; a failed check leaves your previous key intact. OpenRouter keys are also checked against its current-key endpoint. The selected provider's available model names appear below the key field. LLM7.io can be refreshed without a key. For local models, choose **Ollama (local)** and use **Install Ollama**; no key is needed. Keys are saved in VS Code SecretStorage. A saved key appears as `********` in the input; the real value is never displayed again.
