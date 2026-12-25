@@ -5,11 +5,12 @@ import { ProviderRegistry } from '../src/providers/providerRegistry';
 
 describe('provider setup panel', () => {
   it('renders two tabs with one key field and a restrictive CSP', () => {
-    const html = renderPanel(new ProviderRegistry(), 'vscode-webview-resource:', '0.2.18');
+    const html = renderPanel(new ProviderRegistry(), 'vscode-webview-resource:', '0.2.22');
     for (const id of ['ollama', 'openrouter', 'llm7', 'opencode', 'gemini', 'groq', 'cerebras']) {
       expect(html).toContain(`<option value="${id}">`);
     }
-    expect(html).toContain('v0.2.18');
+    expect(html).toContain('v0.2.22');
+    expect(html).toContain('id="show-diagnostics"');
     expect(html).toContain('id="selected-models"');
     expect(html).toContain('id="key-feedback"');
     expect(html).toContain("actions.className = 'priority-actions'");

@@ -1,9 +1,11 @@
 import * as vscode from 'vscode';
 import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
 import type { AutocompletePreferences } from '../services/autocompletePreferences';
+import { ProviderError } from '../types';
 
 const systemPrompt = 'Complete the code at the cursor. Return only the exact text to insert. Do not repeat existing prefix or suffix. Do not use Markdown fences or explanations. Keep the completion concise and respect the surrounding language and style.';
-export type SuggestionActivity = 'requesting' | 'suggested' | 'failed' | 'idle';
+export type SuggestionActivity = 'waiting' | 'blocked' | 'requesting' | 'suggested' | 'failed' | 'idle' | 'empty';
+export interface SuggestionDiagnostic { requestId: number; modelId: string; modelName: string; result: 'started' | 'suggested' | 'empty' | 'failed' | 'discarded'; durationMs: number; detail?: string }
 
 export function completionPrompt(document: Pick<vscode.TextDocument, 'lineAt' | 'lineCount' | 'languageId'>, position: vscode.Position): { prompt: string; linePrefix: string } {
   const start = Math.max(0, position.line - 80);
@@ -28,6 +30,18 @@ export function cleanCompletion(raw: string, linePrefix: string): string {
   return value;
 }
 
+export function completionItem(document: vscode.TextDocument, position: vscode.Position, context: vscode.InlineCompletionContext, text: string): vscode.InlineCompletionItem | undefined {
+  if (!text) return undefined;
+  const selected = context.selectedCompletionInfo;
+  if (!selected) return new vscode.InlineCompletionItem(text, new vscode.Range(position, position));
+  if (!selected.range.contains(position)) return undefined;
+  const before = document.getText(new vscode.Range(selected.range.start, position));
+  const after = document.getText(new vscode.Range(position, selected.range.end));
+  const replacement = before + text + after;
+  if (!replacement.startsWith(selected.text)) return undefined;
+  return new vscode.InlineCompletionItem(replacement, selected.range);
+}
+
 function waitForPause(ms: number, token: vscode.CancellationToken): Promise<boolean> {
   if (token.isCancellationRequested) return Promise.resolve(false);
   return new Promise(resolve => {
@@ -37,13 +51,14 @@ function waitForPause(ms: number, token: vscode.CancellationToken): Promise<bool
 }
 
 export class FreeInlineCompletionProvider implements vscode.InlineCompletionItemProvider {
-  private lastRequestAt = 0;
   private activeRequests = 0;
-  constructor(private readonly models: FreeLanguageModelProvider, private readonly preferences: AutocompletePreferences, private readonly onActivity: (activity: SuggestionActivity, modelName: string) => void = () => {}) {}
+  private nextRequestId = 0;
+  constructor(private readonly models: FreeLanguageModelProvider, private readonly preferences: AutocompletePreferences, private readonly onActivity: (activity: SuggestionActivity, modelName: string, detail?: string) => void = () => {}, private readonly onDiagnostic: (event: SuggestionDiagnostic) => void = () => {}) {}
 
-  private finish(activity: SuggestionActivity, modelName: string) {
+  private finish(activity: 'suggested' | 'empty' | 'failed' | 'idle', model: vscode.LanguageModelChatInformation, requestId: number, startedAt: number, detail?: string) {
     this.activeRequests--;
-    if (this.activeRequests === 0) this.onActivity(activity, modelName);
+    this.onDiagnostic({ requestId, modelId: model.id, modelName: model.name, result: activity === 'idle' ? 'discarded' : activity, durationMs: Date.now() - startedAt, detail });
+    if (this.activeRequests === 0) this.onActivity(activity, model.name, detail);
   }
 
   async provideInlineCompletionItems(document: vscode.TextDocument, position: vscode.Position, context: vscode.InlineCompletionContext, token: vscode.CancellationToken): Promise<vscode.InlineCompletionItem[]> {
@@ -51,16 +66,16 @@ export class FreeInlineCompletionProvider implements vscode.InlineCompletionItem
     if (!this.preferences.enabled() || token.isCancellationRequested) return [];
     const id = this.preferences.model();
     const model = this.models.getModelInformation(id);
-    if (!model || document.uri.scheme !== 'file' || document.isClosed) return [];
+    if (!model || !['file', 'untitled'].includes(document.uri.scheme) || document.isClosed) return [];
     if (context.triggerKind === vscode.InlineCompletionTriggerKind.Automatic) {
-      if (Date.now() - this.lastRequestAt < 1000) return [];
-      if (!await waitForPause(config.get<number>('autocompleteDebounceMs', 350), token)) return [];
+      const extraDelay = config.get<number>('autocompleteDebounceMs', 0);
+      if (extraDelay > 0 && !await waitForPause(extraDelay, token)) return [];
     }
     const version = document.version;
     const { prompt, linePrefix } = completionPrompt(document, position);
-    if (!linePrefix.trim() && context.triggerKind === vscode.InlineCompletionTriggerKind.Automatic) return [];
-    this.lastRequestAt = Date.now();
     this.activeRequests++;
+    const requestId = ++this.nextRequestId, startedAt = Date.now();
+    this.onDiagnostic({ requestId, modelId: model.id, modelName: model.name, result: 'started', durationMs: 0 });
     this.onActivity('requesting', model.name);
     let output = '';
     try {
@@ -68,13 +83,15 @@ export class FreeInlineCompletionProvider implements vscode.InlineCompletionItem
         [{ role: vscode.LanguageModelChatMessageRole.User, name: undefined, content: [new vscode.LanguageModelTextPart(prompt)] }],
         { toolMode: vscode.LanguageModelChatToolMode.Auto, modelOptions: { systemPrompt, maxOutputTokens: 160, freeLlmAutocomplete: true } },
         { report: part => { if (part instanceof vscode.LanguageModelTextPart) output += part.value; } }, token);
-      if (token.isCancellationRequested || document.version !== version) { this.finish('idle', model.name); return []; }
+      if (token.isCancellationRequested || document.version !== version) { this.finish('idle', model, requestId, startedAt); return []; }
       const text = cleanCompletion(output, linePrefix);
-      const items = text ? [new vscode.InlineCompletionItem(text, new vscode.Range(position, position))] : [];
-      this.finish(text ? 'suggested' : 'idle', model.name);
+      const item = completionItem(document, position, context, text);
+      const items = item ? [item] : [];
+      const detail = item ? undefined : text && context.selectedCompletionInfo ? 'The completion menu selection did not match this suggestion. Dismiss the menu and try again.' : 'The model returned no usable completion.';
+      this.finish(item ? 'suggested' : 'empty', model, requestId, startedAt, detail);
       return items;
-    } catch {
-      this.finish(token.isCancellationRequested ? 'idle' : 'failed', model.name);
+    } catch (error) {
+      this.finish(token.isCancellationRequested ? 'idle' : 'failed', model, requestId, startedAt, error instanceof ProviderError ? `${error.kind}: ${error.message}` : 'The provider request failed.');
       return [];
     }
   }

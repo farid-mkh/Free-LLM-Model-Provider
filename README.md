@@ -4,10 +4,10 @@ Use verified free third-party models and installed local Ollama models in VS Cod
 
 ## Quick start
 
-1. Install the `free-llm-model-provider-0.2.18.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
+1. Install the `free-llm-model-provider-0.2.22.vsix` with **Extensions: Install from VSIX...** in the Command Palette, or run:
 
    ```sh
-   code --install-extension free-llm-model-provider-0.2.18.vsix
+   code --install-extension free-llm-model-provider-0.2.22.vsix
    ```
 
 2. Reload VS Code if prompted. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux.
@@ -29,13 +29,17 @@ Chat rate-limit fallback is on by default; its toggle is in the always-visible *
 
 ## Inline autocomplete
 
-Open **Free LLM: Open Providers**, choose a **First model** in the autocomplete controls above the tabs, then turn on **Enable ghost-text suggestions**. Suggestions appear after a short typing pause in file editors and can be accepted with Tab. The enable checkbox and first-model choice are saved in extension storage and stay selected when you reopen the panel, even if the provider is temporarily unavailable; suggestions start once you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model temporarily disappears from the verified free list, the enabled setting remains on and suggestions resume after the model is verified again. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
+Open **Free LLM: Open Providers**, choose a **First model** in the autocomplete controls above the tabs, then turn on **Enable ghost-text suggestions**. Suggestions appear as you pause typing in saved or untitled code editors, including on blank lines, and can be accepted with Tab. The enable checkbox and first-model choice are saved in extension storage and stay selected when you reopen the panel, even if the provider is temporarily unavailable; suggestions start once you select a verified free model. It sends nearby code (up to about 6,000 characters before and 2,000 after the cursor) to the selected provider and uses its free quota. Suggestions are cancelled when you keep typing. The extension provides VS Code ghost text; it does not duplicate Copilot's proprietary completion ranking. If a model temporarily disappears from the verified free list, the enabled setting remains on and suggestions resume after the model is verified again. If GitHub Copilot also provides inline suggestions, VS Code may show results from either extension; disable one inline provider in VS Code settings if you want a single source.
+
+If no ghost text appears, focus a code editor and run **Free LLM: Diagnose Autocomplete**. It checks the extension toggle, VS Code's `editor.inlineSuggest.enabled` setting, selected model, and whether that model returns a completion. Run **Free LLM: Trigger Inline Suggestion** to request ghost text explicitly. Automatic suggestions use VS Code's typing pause without an additional extension delay by default; `freeLlm.autocompleteDebounceMs` can add a delay if desired. The status bar tooltip now distinguishes a failed request from a model that returned no usable completion.
 
 To adjust network timeouts, expand **Advanced · Request timeout** in **Connect providers**. Enter milliseconds from 1,000 to 300,000 and select **Save timeout**. The default is 60,000 milliseconds.
 
 To hide this extension's models from the Copilot Chat and Agent picker, turn off **Show verified free models in Copilot Chat and Agent** above the tabs. Inline autocomplete remains available. The **Free LLM Providers** status bar button opens this panel.
 
-The status bar button also shows autocomplete activity: a sparkle when ready, a spinner while requesting a suggestion, a brief check when a suggestion is ready, and a warning after a failed request. A slashed circle means autocomplete is off. Hover for the selected model and status details; click to open the panel. The indicator describes this extension's requests, not Copilot's own completions.
+The status bar button shows autocomplete activity: **ready**, **waiting** after an edit, **generating** while a model request runs, and a result such as **suggested**, **no suggestion**, or **failed**. It also shows **off**, **choose model**, or **VS Code off** when setup blocks requests. If VS Code does not ask the provider after an edit, the extension triggers inline suggestions once; **no request** means that still did not reach the provider. Hover for details. Click the status bar item to open quick controls that independently toggle this extension's autocomplete and its models in Copilot Chat and Agent. The menu also opens the full provider panel and diagnostics. The indicator describes this extension's requests, not Copilot's own completions.
+
+Run **Free LLM: Show Diagnostics** or select **Open diagnostic log** in the provider panel to inspect request outcomes. The output channel records model IDs, request results, durations, and safe error messages. It never writes prompts, code context, or API keys. If ghost text appears while another request reports **failed**, the log shows which Free LLM request produced a suggestion and which one failed.
 
 ## Supported providers and free access
 

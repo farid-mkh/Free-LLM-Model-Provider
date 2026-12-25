@@ -1,6 +1,6 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.2.18",
+  "version": "0.2.22",
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p .",
@@ -61,6 +61,22 @@
         "title": "Free LLM: Test Model"
       },
       {
+        "command": "freeLlm.diagnoseAutocomplete",
+        "title": "Free LLM: Diagnose Autocomplete"
+      },
+      {
+        "command": "freeLlm.triggerAutocomplete",
+        "title": "Free LLM: Trigger Inline Suggestion"
+      },
+      {
+        "command": "freeLlm.showDiagnostics",
+        "title": "Free LLM: Show Diagnostics"
+      },
+      {
+        "command": "freeLlm.openStatusMenu",
+        "title": "Free LLM: Quick Controls"
+      },
+      {
         "command": "freeLlm.manageApiKeys",
         "title": "Free LLM: Manage API Keys"
       },
@@ -79,10 +95,10 @@
         },
         "freeLlm.autocompleteDebounceMs": {
           "type": "number",
-          "default": 350,
-          "minimum": 100,
+          "default": 0,
+          "minimum": 0,
           "maximum": 2000,
-          "description": "Pause before requesting an automatic inline suggestion, in milliseconds."
+          "description": "Optional extra delay before an automatic inline suggestion request, in milliseconds. VS Code already waits for typing to pause."
         },
         "freeLlm.modelPriority": {
           "type": "array",

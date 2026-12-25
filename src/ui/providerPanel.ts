@@ -9,7 +9,7 @@ import type { TimeoutPreferences } from '../services/timeoutPreferences';
 import { providerKeyLinks } from './providerKeyLinks';
 import { ProviderError } from '../types';
 
-type PanelMessage = { type: 'ready' | 'refresh' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' | 'diagnostics' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -34,6 +34,7 @@ export class ProviderPanel implements vscode.Disposable {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'ready') { await this.refresh(); return; }
     if (message.type === 'refresh') { await this.refresh(); return; }
+    if (message.type === 'diagnostics') { await vscode.commands.executeCommand('freeLlm.showDiagnostics'); return; }
     if (message.type === 'openKeyPage') {
       if (typeof message.provider !== 'string' || !this.registry.adapters.some(adapter => adapter.id === message.provider)) return;
       await vscode.env.openExternal(vscode.Uri.parse(providerKeyLinks[message.provider].url));
@@ -172,6 +173,8 @@ export class ProviderPanel implements vscode.Disposable {
     await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: this.autocomplete.enabled(), autocompleteModel: chosen, autocompleteModelAvailable: available, autocompleteModels: sorted, timeoutMs: this.timeout.value() });
   }
 
+  updateState() { return this.publish(); }
+
   dispose() { this.panel?.dispose(); }
 }
 
@@ -244,6 +247,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <div class="choice-list"><label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
       <span class="muted">Autocomplete always tries another verified free model if rate limited before a suggestion appears.</span>
       <label class="switch"><input id="show-copilot" type="checkbox" /> Show models in Copilot Chat and Agent</label></div></div>
+      <p class="muted">No ghost text? With a code editor focused, run <strong>Free LLM: Diagnose Autocomplete</strong> from the Command Palette for a direct check. <button id="show-diagnostics" class="link-button" type="button">Open diagnostic log</button></p>
       <div class="subsection"><h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
       <p class="muted">On by default. Switching stops after text or a tool call appears. Paid models are never selected.</p></div>
     </section>
@@ -286,6 +290,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     byId('tab-order').addEventListener('click', () => setTab('order'));
     function busy(value) { for (const button of document.querySelectorAll('button:not([role="tab"])')) button.disabled = value; }
     byId('refresh').addEventListener('click', () => { busy(true); vscode.postMessage({ type: 'refresh' }); });
+    byId('show-diagnostics').addEventListener('click', () => vscode.postMessage({ type: 'diagnostics' }));
     byId('save-key').addEventListener('click', () => {
       const key = keyInput.value.trim(); if (!key) { notice.textContent = 'Enter an API key first.'; keyInput.focus(); return; }
       byId('key-feedback').textContent = 'Checking provider models before saving…'; busy(true); vscode.postMessage({ type: 'save', provider: providerSelect.value, key });
