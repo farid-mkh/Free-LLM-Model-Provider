@@ -5,6 +5,14 @@ import type { ProviderAdapter } from '../providers/baseProvider';
 import type { ProviderRegistry } from '../providers/providerRegistry';
 import type { CredentialManager } from '../services/credentialManager';
 
+// Text carried by a part. Data that is neither text nor an image, such as cache markers, has nothing to send.
+function textOf(part: unknown): string {
+  if (part instanceof vscode.LanguageModelTextPart) return part.value;
+  if (!(part instanceof vscode.LanguageModelDataPart)) return '';
+  if (part.mimeType.startsWith('image/')) throw new ProviderError('protocol', 'Images are not supported by these models. Remove the image or choose another model.');
+  return /^(text\/|application\/json\b)/.test(part.mimeType) ? Buffer.from(part.data).toString('utf8') : '';
+}
+
 export function convertMessages(messages: readonly vscode.LanguageModelChatRequestMessage[], systemPrompt?: string): ChatMessage[] {
   const result: ChatMessage[] = systemPrompt ? [{ role: 'system', content: systemPrompt }] : [];
   for (const message of messages) {
@@ -13,10 +21,9 @@ export function convertMessages(messages: readonly vscode.LanguageModelChatReque
     const calls: NonNullable<ChatMessage['tool_calls']> = [];
     const results: ChatMessage[] = [];
     for (const part of message.content) {
-      if (part instanceof vscode.LanguageModelTextPart) content += part.value;
-      else if (part instanceof vscode.LanguageModelToolCallPart) calls.push({ id: part.callId, type: 'function', function: { name: part.name, arguments: JSON.stringify(part.input) } });
-      else if (part instanceof vscode.LanguageModelToolResultPart) results.push({ role: 'tool', tool_call_id: part.callId, content: part.content.map(item => item instanceof vscode.LanguageModelTextPart ? item.value : '').join('') });
-      else throw new ProviderError('protocol', 'This model supports text and tools only.');
+      if (part instanceof vscode.LanguageModelToolCallPart) calls.push({ id: part.callId, type: 'function', function: { name: part.name, arguments: JSON.stringify(part.input) } });
+      else if (part instanceof vscode.LanguageModelToolResultPart) results.push({ role: 'tool', tool_call_id: part.callId, content: part.content.map(textOf).join('') });
+      else content += textOf(part);
     }
     const own: ChatMessage[] = content || calls.length ? [{ role, content: content || null, ...(calls.length ? { tool_calls: calls } : {}) }] : [];
     // Tool results must directly follow the assistant's tool calls, so they go before any user text.
@@ -183,7 +190,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     throw new ProviderError('provider', 'No compatible verified free model is available.');
   }
   async provideTokenCount(_model: vscode.LanguageModelChatInformation, text: string | vscode.LanguageModelChatRequestMessage): Promise<number> {
-    return approximateTokens(typeof text === 'string' ? text : text.content.map(p => p instanceof vscode.LanguageModelTextPart ? p.value : JSON.stringify(p)).join(''));
+    return approximateTokens(typeof text === 'string' ? text : text.content.map(p => p instanceof vscode.LanguageModelTextPart ? p.value : p instanceof vscode.LanguageModelDataPart ? (p.mimeType.startsWith('image/') ? '' : textOf(p)) : JSON.stringify(p)).join(''));
   }
   dispose() { this.change.dispose(); }
 }

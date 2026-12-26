@@ -46,7 +46,7 @@ For OpenRouter and LLM7.io, missing pricing means **unknown**, and unknown or pa
 
 API keys are stored in VS Code **SecretStorage**, not in settings files. Remote providers receive the Chat prompts or nearby code used for autocomplete, plus tool data when applicable. Autocomplete may send up to about 6,000 characters before and 2,000 after the cursor. Ollama requests go to `127.0.0.1:11434`; local inference uses your machine's resources. Review a remote provider's privacy terms before sending sensitive code.
 
-The diagnostic log records model IDs, outcomes, durations, and safe error messages. It does not record API keys, prompts, or code. Only text input and output are supported. Token counts are estimates, and provider availability, prices, and quotas can change.
+The diagnostic log records model IDs, outcomes, durations, and safe error messages. It does not record API keys, prompts, or code. Only text input and output are supported; attaching an image returns an error. Token counts are estimates, and provider availability, prices, and quotas can change.
 
 ## If a model or suggestion does not appear
 
