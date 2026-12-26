@@ -1,6 +1,6 @@
 {
   "name": "free-llm-model-provider",
-  "version": "0.2.24",
+  "version": "0.2.25",
   "icon": "assets/icon.png",
   "main": "./dist/extension.js",
   "scripts": {

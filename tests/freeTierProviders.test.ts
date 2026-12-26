@@ -10,8 +10,12 @@ const sse = (...events: object[]) => new Response(events.map(e => `data: ${JSON.
 const list = (...ids: string[]) => new Response(JSON.stringify({ data: ids.map(id => ({ id })) }));
 
 it('exposes only the free Z.AI Flash models', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => list('glm-5.3-flash', 'glm-5.4')));
+  vi.stubGlobal('fetch', vi.fn(async () => list('glm-4.7-flash', 'glm-4.5-flash', 'glm-5.4')));
   expect((await new ZaiAdapter().discover('key', signal())).map(m => m.remoteId)).toEqual(['glm-4.7-flash', 'glm-4.5-flash']);
+  vi.stubGlobal('fetch', vi.fn(async () => list('glm-4.7-flash', 'glm-5.4')));
+  expect((await new ZaiAdapter().discover('key', signal())).map(m => m.remoteId)).toEqual(['glm-4.7-flash']);
+  vi.stubGlobal('fetch', vi.fn(async () => list('glm-5.4')));
+  expect(await new ZaiAdapter().discover('key', signal())).toEqual([]);
 });
 
 it('sends nothing to Gemini until the free tier is confirmed', async () => {

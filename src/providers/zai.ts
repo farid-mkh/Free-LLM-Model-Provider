@@ -1,5 +1,5 @@
 import type { ProviderAdapter } from './baseProvider';
-import type { Model } from '../types';
+import { ProviderError, type Model } from '../types';
 import { fetchJson, streamChat } from './openAICompatible';
 
 const base = 'https://api.z.ai/api/paas/v4';
@@ -14,8 +14,11 @@ export class ZaiAdapter implements ProviderAdapter {
   readonly status = 'Only the Flash models Z.AI prices as free are shown; rate limits apply.';
   async discover(key: string | undefined, signal: AbortSignal): Promise<Model[]> {
     if (!key) return [];
-    await fetchJson(`${base}/models`, key, signal); // Confirms the key. The free list itself is fixed above.
-    return freeModels.map((m): Model => ({ id: `zai:${m.id}`, provider: 'zai', remoteId: m.id, name: m.name, maxInputTokens: m.input, maxOutputTokens: 16_000, tools: true, detail: 'Z.AI free model · rate limited' }));
+    const result = await fetchJson(`${base}/models`, key, signal);
+    if (!Array.isArray(result?.data)) throw new ProviderError('protocol', 'Z.AI returned an invalid model list.');
+    const available = new Set(result.data.map((model: any) => model?.id));
+    return freeModels.filter(model => available.has(model.id))
+      .map((m): Model => ({ id: `zai:${m.id}`, provider: 'zai', remoteId: m.id, name: m.name, maxInputTokens: m.input, maxOutputTokens: 16_000, tools: true, detail: 'Z.AI free model · rate limited' }));
   }
   stream: ProviderAdapter['stream'] = (model, messages, tools, _choice, key, signal, emit, maxOutputTokens) => {
     // Thinking can consume a small output budget before any answer text appears.
