@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('vscode', () => ({
   EventEmitter: class { event = () => ({ dispose() {} }); fire() {} dispose() {} },
   LanguageModelChatToolMode: { Auto: 1, Required: 2 },
+  CancellationTokenSource: class { token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) }; },
   LanguageModelTextPart: class { constructor(public value: string) {} },
   LanguageModelToolCallPart: class { constructor(public callId: string, public name: string, public input: object) {} },
   window: { showInformationMessage: vi.fn() }
@@ -24,7 +25,7 @@ function setup(enabled: boolean, firstStream: (emit: (part: { text?: string }) =
   const report = vi.fn();
   const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as any;
   const run = (autocomplete = false) => provider.provideLanguageModelChatResponse({ id: first.id } as any, [], { toolMode: 1, modelOptions: { freeLlmAutocomplete: autocomplete } }, { report }, token);
-  return { run, report, secondStream, adapters };
+  return { run, report, secondStream, adapters, provider };
 }
 describe('automatic free fallback', () => {
   it('switches on 429 before any output when enabled', async () => {
@@ -78,4 +79,87 @@ it('keeps fallback local when an Ollama model is selected', async () => {
   const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as any;
   await expect(provider.provideLanguageModelChatResponse({ id: local.id } as any, [], { toolMode: 1 }, { report: vi.fn() }, token)).rejects.toMatchObject({ kind: 'rate_limit' });
   expect(remoteStream).not.toHaveBeenCalled();
+});
+
+const failing = (kind: ProviderError['kind'], retryAfter?: string) => async () => { throw new ProviderError(kind, 'failed', retryAfter); };
+
+describe('fallback after other failures', () => {
+  it.each(['provider', 'protocol', 'timeout'] as const)('switches on a %s error before output', async kind => {
+    const s = setup(true, failing(kind));
+    await s.run();
+    expect(s.secondStream).toHaveBeenCalledOnce();
+  });
+  it('switches when the selected model has been removed', async () => {
+    const s = setup(true, async () => {});
+    s.adapters.openrouter.discover.mockResolvedValue([]);
+    await s.run();
+    expect(s.secondStream).toHaveBeenCalledOnce();
+  });
+  it('reports a rejected key for the selected model instead of switching', async () => {
+    const s = setup(true, failing('auth'));
+    await expect(s.run()).rejects.toMatchObject({ kind: 'auth' });
+    expect(s.secondStream).not.toHaveBeenCalled();
+  });
+  it('skips a rate-limited model until its cooldown ends', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup(true, failing('rate_limit', '120'));
+      await s.run();
+      await s.run();
+      expect(s.adapters.openrouter.stream).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(121_000);
+      await s.run();
+      expect(s.adapters.openrouter.stream).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+  it('reuses the model list for five minutes', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup(true, async () => {});
+      await s.run();
+      await s.run();
+      expect(s.adapters.openrouter.discover).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(5 * 60_000 + 1);
+      await s.run();
+      expect(s.adapters.openrouter.discover).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('cooldown reporting', () => {
+  const notice = vi.mocked(vscode.window.showInformationMessage);
+  it('announces the replacement once per request, including when the selected model is cooling', async () => {
+    const s = setup(true, failing('rate_limit', '120'));
+    notice.mockClear();
+    await s.run();
+    await s.run();
+    expect(notice).toHaveBeenCalledTimes(2);
+  });
+  it('stays quiet for autocomplete', async () => {
+    const s = setup(true, failing('rate_limit'));
+    notice.mockClear();
+    await s.run(true);
+    expect(notice).not.toHaveBeenCalled();
+  });
+  it('reports the remaining cooldown when the fallback fails too', async () => {
+    const s = setup(true, failing('rate_limit', '120'));
+    await s.run();
+    s.secondStream.mockRejectedValue(new ProviderError('provider', 'down'));
+    await expect(s.run()).rejects.toMatchObject({ kind: 'rate_limit', retryAfter: '120' });
+  });
+  it('forgets cooldowns when models are refreshed', async () => {
+    const s = setup(true, failing('rate_limit', '120'));
+    await s.run();
+    (s.provider as any).registry.adapters = [];
+    await s.provider.refresh();
+    expect((s.provider as any).cooling.size).toBe(0);
+  });
+});
+
+it('counts tool definitions against the input limit', async () => {
+  const s = setup(true, async () => {});
+  const tools = [{ name: 'big', description: 'x'.repeat(8000), inputSchema: { type: 'object', properties: {} } }];
+  const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as any;
+  await expect(s.provider.provideLanguageModelChatResponse({ id: first.id } as any, [], { toolMode: 1, tools } as any, { report: s.report }, token)).rejects.toMatchObject({ message: 'Request exceeds this model’s input limit.' });
+  expect(s.adapters.openrouter.stream).not.toHaveBeenCalled();
 });

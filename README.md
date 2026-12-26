@@ -2,9 +2,9 @@
 
 **Use verified free and local models in VS Code Chat, Agent mode, and inline code suggestions.** Choose models from VS Code's built-in model picker; no separate chat window is required.
 
-- Connect OpenRouter or LLM7.io, or run installed Ollama models locally.
+- Connect OpenRouter, Z.AI, Google Gemini, or LLM7.io, or run installed Ollama models locally.
 - Get ghost-text code suggestions while you type.
-- Set model priority and automatically try another eligible model when a free rate limit is reached.
+- Set model priority and automatically try another eligible model when a request fails.
 - Manage API keys, model visibility, autocomplete, and diagnostics from the **Free LLM** status bar item.
 
 Requires **VS Code 1.150 or newer**. Access to Chat and Agent models can depend on your GitHub Copilot setup and organization policy.
@@ -12,7 +12,7 @@ Requires **VS Code 1.150 or newer**. Access to Chat and Agent models can depend 
 ## Get started
 
 1. Install **Free LLM Model Provider** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=farid-mkhtri.free-llm-model-provider).
-2. Click **Free LLM** in the status bar and open the provider panel. Connect **OpenRouter** with an API key, try **LLM7.io** where anonymous access is available, or choose **Ollama (local)** after starting Ollama and pulling a model. The panel links to each provider's key page and lists eligible models after you connect.
+2. Click **Free LLM** in the status bar and open the provider panel. Connect **OpenRouter**, **Z.AI**, or **Google Gemini** with an API key, try **LLM7.io** where anonymous access is available, or choose **Ollama (local)** after starting Ollama and pulling a model. The panel links to each provider's key page and lists eligible models after you connect.
 3. Select **Refresh models**. In VS Code Chat, open the model picker and choose a Free LLM model. For code suggestions, choose a **First model** in the panel and enable **ghost-text suggestions**.
 
 Use **Free LLM: Test Model** to check a model with a short request. For Ollama, run `ollama serve` and `ollama pull <model-name>` on the machine running the extension before refreshing.
@@ -23,7 +23,7 @@ Models with verified tool support can be used in Agent mode. The extension adver
 
 Inline suggestions appear after a typing pause in saved or untitled code files; press **Tab** to accept one. The status bar shows **waiting**, **generating**, **suggested**, **no suggestion**, or **failed** for this extension's requests. Click it for quick on/off controls and diagnostics. VS Code may also show suggestions from other installed extensions.
 
-Drag models in **Model priority** to set the first autocomplete model and the order used after rate limits. Autocomplete always tries another compatible verified free model when the first is rate limited. Chat fallback is on by default and can be turned off in the panel. Fallback only happens before any response or tool call is emitted; it never selects a paid remote model. When the selected model is local Ollama, fallback stays with local Ollama models.
+Drag models in **Model priority** to set the first autocomplete model and the fallback order. When a request fails (rate limit, server error, timeout, or removed model), the extension tries another compatible free model. A rejected API key on the selected model is reported instead, and fallback stops after two timeouts. A rate-limited model is skipped until the provider's retry time, or for one minute. Model lists are reused for up to five minutes. Chat fallback is on by default and can be turned off in the panel; autocomplete always falls back. Fallback only happens before any response or tool call is emitted. It can send a request to any connected provider, including Gemini. When the selected model is local Ollama, fallback stays with local Ollama models.
 
 ## Which providers work?
 
@@ -31,9 +31,13 @@ Drag models in **Model priority** to set the first autocomplete model and the or
 | --- | --- | --- |
 | **Ollama** | Installed local chat models, excluding `:cloud` models | Running local Ollama server and a pulled model; no API key or provider fee |
 | **OpenRouter** | Live zero-priced `:free` text variants | OpenRouter API key; free rate and daily limits apply |
+| **Z.AI** | GLM-4.7-Flash and GLM-4.5-Flash only, which Z.AI prices as free | Z.AI API key; rate limits apply |
+| **Google Gemini** | Text models on Google's free-tier list | API key from a project **without billing**, confirmed by you; rate limits apply |
 | **LLM7.io** | Models whose live API reports zero input and output prices | Anonymous access may work; quotas apply |
 
-OpenCode, Gemini, Groq, and Cerebras appear in the provider panel, but this version does **not** expose their models: it cannot verify free inference eligibility for those accounts or services. A model listed by the `free-llm-models` discovery catalog is not treated as free by itself. Missing pricing means **unknown**, and unknown or paid remote models are excluded.
+OpenCode, Groq, and Cerebras appear in the provider panel, but this version does **not** expose their models.
+
+**Gemini is different from the other providers.** Its API cannot show whether a project is billed, so the extension relies on your confirmation when you save the key. If billing is enabled on that project, requests can be charged. Google may use free-tier prompts and code to improve its products, and human reviewers may read them. Removing the key also removes the confirmation. A model listed by the `free-llm-models` discovery catalog is not treated as free by itself. For OpenRouter and LLM7.io, missing pricing means **unknown**, and unknown or paid models are excluded. The Z.AI and Gemini model lists are fixed in the extension and can go out of date.
 
 ## Privacy and limits
 

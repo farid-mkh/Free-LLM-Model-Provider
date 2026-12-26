@@ -15,5 +15,12 @@ describe('VS Code conversion', () => {
       { role: 'tool', tool_call_id: 'c1', content: 'data' }
     ]);
   });
+  it('puts tool results ahead of user text from the same message', () => {
+    const messages = [
+      { role: 2, name: undefined, content: [new vscode.LanguageModelToolCallPart('c1', 'read', {})] },
+      { role: 1, name: undefined, content: [new vscode.LanguageModelTextPart('next'), new vscode.LanguageModelToolResultPart('c1', [new vscode.LanguageModelTextPart('data')])] }
+    ] as vscode.LanguageModelChatRequestMessage[];
+    expect(convertMessages(messages).map(m => [m.role, m.content])).toEqual([['assistant', null], ['tool', 'data'], ['user', 'next']]);
+  });
   it('counts UTF-8 bytes approximately', () => expect(approximateTokens('hello')).toBe(3));
 });

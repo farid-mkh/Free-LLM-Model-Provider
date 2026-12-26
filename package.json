@@ -102,7 +102,7 @@
         "freeLlm.automaticFallback": {
           "type": "boolean",
           "default": true,
-          "description": "On rate limits before any output, try compatible verified free models in your configured priority order. Never uses paid models."
+          "description": "When a request fails before any output, try other compatible free models in your configured priority order. Gemini is included only after you confirm its free tier."
         },
         "freeLlm.autocompleteDebounceMs": {
           "type": "number",

@@ -151,3 +151,21 @@ it('restores the previous key when refresh yields no models after validation', a
   expect(setup.modelsProvider.refresh).toHaveBeenCalledTimes(2);
   expect(postMessage.mock.calls.some(call => call[0].type === 'keySaved')).toBe(false);
 });
+
+it.each([[undefined, false], ['This project has no billing', true]])('saves a Gemini key only after confirmation (%s)', async (choice, accepted) => {
+  const vscode = await import('vscode');
+  (vscode.window as any).showWarningMessage = vi.fn(async () => choice);
+  let saved = '';
+  const flags = new Map<string, unknown>();
+  const state = { get: (key: string) => flags.get(key), update: async (key: string, value: unknown) => { flags.set(key, value); } };
+  const gemini = { ...models[0], provider: 'gemini' } as Model;
+  const adapter = { id: 'gemini', label: 'Google Gemini', requiresKey: true, status: '', discover: async () => [gemini] };
+  const credentials = { get: async () => saved, set: async (_p: string, key: string) => { saved = key; }, remove: async () => { saved = ''; } };
+  const provider = { list: () => saved ? [gemini] : [], refresh: async () => ({}) };
+  const panel = new ProviderPanel({ adapters: [adapter], get: () => adapter } as any, credentials as any, provider as any, preferences as any, timeout as any, 'test', state as any);
+  panel.show();
+  receive?.({ type: 'save', provider: 'gemini', key: 'new-key' });
+  await (panel as any).queue;
+  expect(saved).toBe(accepted ? 'new-key' : '');
+  expect(flags.get('gemini.freeTierConfirmed') === true).toBe(accepted);
+});

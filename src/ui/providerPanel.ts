@@ -15,7 +15,7 @@ export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private queue: Promise<void> = Promise.resolve();
   private lastStatus: Record<string, string> = {};
-  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly models: FreeLanguageModelProvider, private readonly autocomplete: AutocompletePreferences, private readonly timeout: TimeoutPreferences, private readonly version = 'development') {}
+  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly models: FreeLanguageModelProvider, private readonly autocomplete: AutocompletePreferences, private readonly timeout: TimeoutPreferences, private readonly version = 'development', private readonly state?: vscode.Memento) {}
 
   show() {
     if (this.panel) { this.panel.reveal(); return; }
@@ -100,49 +100,66 @@ export class ProviderPanel implements vscode.Disposable {
         await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: 'Enter a valid API key before saving.' });
         return;
       }
-      const adapter = this.registry.get(message.provider);
+      if (message.provider !== 'gemini') { await this.saveKey(message.provider, message.key); return; }
+      // The API cannot show whether a Gemini project is billed, so the user has to confirm it for each key.
+      const confirm = 'This project has no billing';
+      const choice = await vscode.window.showWarningMessage('Use this Gemini key on the free tier?', { modal: true, detail: 'The extension cannot check billing. If the key\'s project has billing enabled, requests can be charged.\n\nGoogle may use free-tier prompts and code to improve its products, and human reviewers may read them. Automatic fallback and autocomplete can send requests to Gemini.' }, confirm);
+      if (choice !== confirm) { await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: 'Google Gemini key was not saved: the free tier was not confirmed.' }); return; }
+      const before = this.state?.get<boolean>('gemini.freeTierConfirmed') === true;
+      await this.state?.update('gemini.freeTierConfirmed', true);
+      let saved = false;
+      try { saved = await this.saveKey(message.provider, message.key); }
+      finally {
+        if (!saved && !before) { await this.state?.update('gemini.freeTierConfirmed', false); await this.refresh(); }
+      }
+      return;
+    } else {
+      await this.credentials.remove(message.provider);
+      if (message.provider === 'gemini') await this.state?.update('gemini.freeTierConfirmed', false);
+      await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${this.registry.get(message.provider).label} key removed.` });
+    }
+    await this.refresh();
+  }
+
+  private async saveKey(provider: ProviderId, key: string): Promise<boolean> {
+      const adapter = this.registry.get(provider);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeout.value());
       let eligible: Awaited<ReturnType<typeof adapter.discover>>;
       await this.panel?.webview.postMessage({ type: 'loading', scope: 'key' });
       try {
-        if (adapter.validateCredential) await adapter.validateCredential(message.key.trim(), controller.signal);
-        eligible = await adapter.discover(message.key.trim(), controller.signal);
+        if (adapter.validateCredential) await adapter.validateCredential(key.trim(), controller.signal);
+        eligible = await adapter.discover(key.trim(), controller.signal);
       }
       catch (error) {
         const detail = controller.signal.aborted ? 'The model check timed out.' : error instanceof ProviderError ? error.message : 'The provider model check failed.';
         await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key was not saved. ${detail}` });
-        return;
+        return false;
       } finally { clearTimeout(timer); }
       if (!eligible.length) {
         await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key was not saved: no verified free models are available through this provider.` });
-        return;
+        return false;
       }
-      const previous = await this.credentials.get(message.provider);
-      await this.credentials.set(message.provider, message.key.trim());
+      const previous = await this.credentials.get(provider);
+      await this.credentials.set(provider, key.trim());
       try {
         await this.refresh();
-        const added = this.models.list().filter(model => model.provider === message.provider);
+        const added = this.models.list().filter(model => model.provider === provider);
         if (!added.length) {
-          if (previous) await this.credentials.set(message.provider, previous);
-          else await this.credentials.remove(message.provider);
+          if (previous) await this.credentials.set(provider, previous);
+          else await this.credentials.remove(provider);
           await this.refresh();
           await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key was not saved: no verified free models appeared after refresh. Your previous key was kept.` });
-          return;
+          return false;
         }
-        await this.panel?.webview.postMessage({ type: 'keySaved', provider: message.provider });
-        await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key saved. ${added.length} verified free model${added.length === 1 ? '' : 's'} available: ${added.map(model => model.name).join(', ')}.` });
+        await this.panel?.webview.postMessage({ type: 'keySaved', provider: provider });
+        await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key saved. ${added.length} ${provider === 'gemini' ? 'free-tier' : 'verified free'} model${added.length === 1 ? '' : 's'} available: ${added.map(model => model.name).join(', ')}.` });
+        return true;
       } catch (error) {
-        if (previous) await this.credentials.set(message.provider, previous);
-        else await this.credentials.remove(message.provider);
+        if (previous) await this.credentials.set(provider, previous);
+        else await this.credentials.remove(provider);
         throw error;
       }
-      return;
-    } else {
-      await this.credentials.remove(message.provider);
-      await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${this.registry.get(message.provider).label} key removed.` });
-    }
-    await this.refresh();
   }
 
   private async refresh() {
@@ -245,11 +262,11 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <div class="control-grid"><div class="stack"><label for="autocomplete-model">First autocomplete model</label>
       <select id="autocomplete-model"><option value="">Choose a verified free model</option></select><span id="autocomplete-status" class="muted" role="status"></span></div>
       <div class="choice-list"><label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
-      <span class="muted">Autocomplete always tries another verified free model if rate limited before a suggestion appears.</span>
+      <span class="muted">Autocomplete always tries another free model if a request fails before a suggestion appears.</span>
       <label class="switch"><input id="show-copilot" type="checkbox" /> Show models in Copilot Chat and Agent</label></div></div>
       <p class="muted">No ghost text? With a code editor focused, run <strong>Free LLM: Diagnose Autocomplete</strong> from the Command Palette for a direct check. <button id="show-diagnostics" class="link-button" type="button">Open diagnostic log</button></p>
-      <div class="subsection"><h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another verified free model on rate limits</label>
-      <p class="muted">On by default. Switching stops after text or a tool call appears. Paid models are never selected.</p></div>
+      <div class="subsection"><h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another free model when a request fails</label>
+      <p class="muted">On by default. Switching stops after text or a tool call appears. Only free models are selected; Gemini depends on your confirmation that the project has no billing.</p></div>
     </section>
     <div class="tabs" role="tablist" aria-label="Provider settings">
       <button id="tab-keys" role="tab" aria-selected="true" aria-controls="panel-keys" type="button">02 Connect providers</button>
@@ -272,7 +289,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <h2>Model priority</h2><p class="muted">Drag to reorder, or use the arrow buttons. The top model is used first for autocomplete; the rest are fallback choices.</p>
       <ol id="priority-list" class="priority-list"></ol>
     </section>
-    <footer>Keys are stored in VS Code SecretStorage. Remote models require verified zero pricing; Ollama models run locally without a provider fee. Open Chat → Manage Language Models to control picker visibility.</footer>
+    <footer>Keys are stored in VS Code SecretStorage. Remote models must be priced as free; Gemini relies on your free-tier confirmation. Ollama models run locally without a provider fee. Open Chat → Manage Language Models to control picker visibility.</footer>
   </main><script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const byId = id => document.getElementById(id);

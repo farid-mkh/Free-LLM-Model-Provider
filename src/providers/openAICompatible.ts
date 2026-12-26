@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { ProviderError, type ChatMessage, type Model } from '../types';
+export type StreamPart = { text?: string; call?: { id: string; name: string; input: object; extra?: unknown } };
 export function freePrice(record: unknown): boolean {
   const p = record as Record<string, unknown> | null;
   if (!p || typeof p !== 'object') return false;
@@ -25,8 +27,8 @@ function transportError(error: unknown): ProviderError {
   return new ProviderError('provider', 'Provider connection failed.');
 }
 export class ChatSseParser {
-  private buffer = ''; private calls = new Map<number, { id: string; name: string; arguments: string }>(); private ended = false;
-  constructor(private readonly emit: (part: { text?: string; call?: { id: string; name: string; input: object } }) => void) {}
+  private buffer = ''; private calls = new Map<number, { id: string; name: string; arguments: string; extra?: unknown }>(); private ended = false;
+  constructor(private readonly emit: (part: StreamPart) => void) {}
   push(chunk: string) {
     this.buffer = (this.buffer + chunk).replace(/\r\n/g, '\n');
     let at: number;
@@ -41,10 +43,12 @@ export class ChatSseParser {
       const delta = payload.choices?.[0]?.delta;
       if (typeof delta?.content === 'string' && delta.content) this.emit({ text: delta.content });
       for (const call of delta?.tool_calls ?? []) {
-        const index = call.index;
-        if (typeof index !== 'number') throw new ProviderError('protocol', 'Tool call lacks an index.');
+        // Some providers send complete tool calls without an index.
+        const index = typeof call.index === 'number' ? call.index : call.id && call.function?.name ? this.calls.size : undefined;
+        if (index === undefined) throw new ProviderError('protocol', 'Tool call lacks an index.');
         const prior = this.calls.get(index) ?? { id: '', name: '', arguments: '' };
         prior.id += call.id ?? ''; prior.name += call.function?.name ?? ''; prior.arguments += call.function?.arguments ?? '';
+        if (call.extra_content) prior.extra = call.extra_content;
         this.calls.set(index, prior);
       }
     }
@@ -52,17 +56,18 @@ export class ChatSseParser {
   finish() {
     if (!this.ended) throw new ProviderError('protocol', 'Streaming response ended without completion marker.');
     for (const call of this.calls.values()) {
+      if (!call.id && call.name) call.id = `call_${randomUUID()}`;
       if (!call.id || !call.name) throw new ProviderError('protocol', 'Incomplete tool call.');
       let input: object;
       try { input = JSON.parse(call.arguments || '{}'); } catch { throw new ProviderError('protocol', 'Invalid tool call arguments.'); }
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ProviderError('protocol', 'Invalid tool call input.');
-      this.emit({ call: { id: call.id, name: call.name, input } });
+      this.emit({ call: { id: call.id, name: call.name, input, ...(call.extra ? { extra: call.extra } : {}) } });
     }
   }
 }
-export async function streamChat(url: string, model: Model, messages: ChatMessage[], tools: object[], toolChoice: 'auto' | 'required' | undefined, key: string | undefined, signal: AbortSignal, emit: (part: { text?: string; call?: { id: string; name: string; input: object } }) => void, maxOutputTokens?: number) {
+export async function streamChat(url: string, model: Model, messages: ChatMessage[], tools: object[], toolChoice: 'auto' | 'required' | undefined, key: string | undefined, signal: AbortSignal, emit: (part: StreamPart) => void, maxOutputTokens?: number, extraBody?: object) {
   let response: Response;
-  try { response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ model: model.remoteId, messages, stream: true, ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}), ...(tools.length ? { tools, tool_choice: toolChoice ?? 'auto' } : {}) }), signal }); }
+  try { response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ model: model.remoteId, messages, stream: true, ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}), ...(tools.length ? { tools, tool_choice: toolChoice ?? 'auto' } : {}), ...extraBody }), signal }); }
   catch (e) { throw transportError(e); }
   if (!response.ok) throw httpError(response);
   if (!response.body) throw new ProviderError('protocol', 'Provider returned no stream.');

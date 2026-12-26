@@ -1,0 +1,46 @@
+import { it, expect, vi, afterEach } from 'vitest';
+import { ZaiAdapter } from '../src/providers/zai';
+import { GoogleGeminiAdapter } from '../src/providers/googleGemini';
+import type { Model } from '../src/types';
+
+afterEach(() => vi.unstubAllGlobals());
+const signal = () => new AbortController().signal;
+const sse = (...events: object[]) => new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n');
+const list = (...ids: string[]) => new Response(JSON.stringify({ data: ids.map(id => ({ id })) }));
+
+it('exposes only the free Z.AI Flash models', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => list('glm-5.3-flash', 'glm-5.4')));
+  expect((await new ZaiAdapter().discover('key', signal())).map(m => m.remoteId)).toEqual(['glm-4.7-flash', 'glm-4.5-flash']);
+});
+
+it('sends nothing to Gemini until the free tier is confirmed', async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  expect(await new GoogleGeminiAdapter().discover('key', signal())).toEqual([]);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('lists only free-tier Gemini models and reports a bad key', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => list('models/gemini-3.8-flash', 'models/gemini-4-neon')));
+  const adapter = new GoogleGeminiAdapter(() => true);
+  expect((await adapter.discover('key', signal())).map(m => m.remoteId)).toEqual(['gemini-3.8-flash']);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 400 })));
+  await expect(adapter.discover('bad', signal())).rejects.toMatchObject({ kind: 'auth' });
+});
+
+it('returns thought signatures with tool history, using a placeholder for unknown calls', async () => {
+  const signature = { google: { thought_signature: 'abc' } };
+  const bodies: any[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return sse({ choices: [{ delta: { tool_calls: [{ id: 'c1', function: { name: 'run', arguments: '{}' }, extra_content: signature }] } }] });
+  }));
+  const adapter = new GoogleGeminiAdapter(() => true);
+  const model = { remoteId: 'gemini-3.8-flash' } as Model;
+  const history = (id: string) => [{ role: 'assistant' as const, content: null, tool_calls: [{ id, type: 'function' as const, function: { name: 'run', arguments: '{}' } }] }];
+  await adapter.stream(model, [], [], undefined, 'key', signal(), () => {});
+  await adapter.stream(model, history('c1'), [], undefined, 'key', signal(), () => {});
+  await adapter.stream(model, history('other'), [], undefined, 'key', signal(), () => {});
+  expect(bodies[1].messages[0].tool_calls[0].extra_content).toEqual(signature);
+  expect(bodies[2].messages[0].tool_calls[0].extra_content).toEqual({ google: { thought_signature: 'skip_thought_signature_validator' } });
+});
