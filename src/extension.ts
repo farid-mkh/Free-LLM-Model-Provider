@@ -11,7 +11,7 @@ import { TimeoutPreferences } from './services/timeoutPreferences';
 import { StatusMenu } from './ui/statusMenu';
 
 export async function activate(context: vscode.ExtensionContext) {
-  const registry = new ProviderRegistry(() => context.globalState.get<boolean>('gemini.freeTierConfirmed') === true), credentials = new CredentialManager(context.secrets);
+  const registry = new ProviderRegistry(() => context.globalState.get<boolean>('gemini.freeTierConfirmed') === true, id => context.globalState.get<boolean>(`provider.${id}.enabled`) === true), credentials = new CredentialManager(context.secrets);
   const timeoutPreferences = new TimeoutPreferences(context.globalState);
   const timeout = () => timeoutPreferences.value();
   const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []), () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('showInCopilot', true));
@@ -108,7 +108,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('freeLlm.showProviderStatus', () => panel.show()),
     vscode.commands.registerCommand('freeLlm.refreshModels', async () => {
       const status = await provider.refresh();
-      const failures = Object.entries(status).filter(([, value]) => !/(verified free models|free-tier models)/.test(value) && !value.includes('local models ready')).map(([id, value]) => `${id}: ${value}`);
+      const failures = Object.entries(status).filter(([, value]) => value !== 'Off' && !/(verified free models|free-tier models)/.test(value) && !value.includes('local models ready')).map(([id, value]) => `${id}: ${value}`);
       vscode.window.showInformationMessage(`Free LLM: ${provider.list().length} free or local models.${failures.length ? ` ${failures.join('; ')}` : ''}`);
     }),
     vscode.commands.registerCommand('freeLlm.testModel', async () => {
@@ -122,7 +122,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
   void provider.refresh().then(status => {
     if (provider.list().length === 0) {
-      const details = Object.entries(status).filter(([, value]) => !/(verified free models|free-tier models)/.test(value)).map(([id, value]) => `${id}: ${value}`).join('; ');
+      const details = Object.entries(status).filter(([, value]) => value !== 'Off' && !/(verified free models|free-tier models)/.test(value)).map(([id, value]) => `${id}: ${value}`).join('; ');
       vscode.window.showWarningMessage(`Free LLM: no verified free models available. ${details || 'Open Free LLM Providers for details.'}`);
     }
   });

@@ -169,3 +169,14 @@ it.each([[undefined, false], ['This project has no billing', true]])('saves a Ge
   expect(saved).toBe(accepted ? 'new-key' : '');
   expect(flags.get('gemini.freeTierConfirmed') === true).toBe(accepted);
 });
+
+it('switches only keyless opt-in providers on and off', async () => {
+  const flags = new Map<string, unknown>();
+  const state = { get: (key: string) => flags.get(key), update: async (key: string, value: unknown) => { flags.set(key, value); } };
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => [], refresh: async () => ({}) } as any, preferences as any, timeout as any, 'test', state as any);
+  panel.show();
+  receive?.({ type: 'enable', provider: 'kilo', enabled: true });
+  receive?.({ type: 'enable', provider: 'groq', enabled: true });
+  await (panel as any).queue;
+  expect([...flags]).toEqual([['provider.kilo.enabled', true]]);
+});

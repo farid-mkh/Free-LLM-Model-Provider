@@ -69,6 +69,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         const key = await this.credentials.get(adapter.id);
         if (adapter.requiresKey && !key) { statuses[adapter.id] = 'API key required'; return; }
         this.discovery.delete(adapter.id);
+        if (adapter.optIn && !adapter.enabled?.()) { statuses[adapter.id] = 'Off'; return; }
         const models = await this.discover(adapter, key, timed.signal);
         for (const model of models) discovered.set(model.id, model);
         statuses[adapter.id] = adapter.id === 'ollama'
@@ -122,6 +123,8 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     if (skipped) rateLimit = new ProviderError('rate_limit', 'Provider quota or rate limit reached.', String(Math.ceil((cooledUntil - Date.now()) / 1000)));
     for (const candidate of candidates) {
       if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');
+      // A limit hit earlier in this request may cover this model too.
+      if (candidates.length > 1 && (this.cooling.get(candidate.id) ?? 0) > Date.now()) continue;
       const selected = candidate.id === model.id;
       const adapter = this.registry.get(candidate.provider);
       const key = await this.credentials.get(candidate.provider);
@@ -161,8 +164,12 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');
         if (unsuitable) throw unsuitable;
         const failure = timed.signal.aborted ? new ProviderError('timeout', 'Provider request timed out.') : error instanceof ProviderError ? error : new ProviderError('provider', 'Provider connection failed.');
-        if (failure.kind === 'rate_limit') this.cooling.set(candidate.id, Date.now() + cooldownMs(failure.retryAfter));
-        else this.discovery.delete(candidate.provider);
+        if (failure.kind === 'rate_limit') {
+          // Kilo's free models share one request allowance.
+          const limited = candidate.provider === 'kilo' ? [candidate, ...this.list().filter(other => other.provider === 'kilo')] : [candidate];
+          const until = Date.now() + cooldownMs(failure.retryAfter);
+          for (const item of limited) this.cooling.set(item.id, until);
+        } else this.discovery.delete(candidate.provider);
         // A rejected key on the selected model needs the user's attention.
         if (emitted || !allowFallback || failure.kind === 'cancelled' || (selected && failure.kind === 'auth')) throw failure;
         lastError = failure;

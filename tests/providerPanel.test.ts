@@ -6,7 +6,7 @@ import { ProviderRegistry } from '../src/providers/providerRegistry';
 describe('provider setup panel', () => {
   it('renders two tabs with one key field and a restrictive CSP', () => {
     const html = renderPanel(new ProviderRegistry(), 'vscode-webview-resource:', '0.2.22');
-    for (const id of ['ollama', 'openrouter', 'llm7', 'zai', 'opencode', 'gemini', 'groq', 'cerebras']) {
+    for (const id of ['ollama', 'openrouter', 'llm7', 'zai', 'opencode', 'gemini', 'groq', 'cerebras', 'kilo']) {
       expect(html).toContain(`<option value="${id}">`);
     }
     expect(html).toContain('v0.2.22');
@@ -15,7 +15,8 @@ describe('provider setup panel', () => {
     expect(html).toContain('id="key-feedback"');
     expect(html).toContain("actions.className = 'priority-actions'");
     expect(html).toContain("up.className = 'move-button up'");
-    expect(html.match(/class="open-key-page link-button"/g)).toHaveLength(8);
+    expect(html.match(/class="open-key-page link-button"/g)).toHaveLength(9);
+    expect(html.match(/class="provider-switch"/g)).toHaveLength(1);
     expect(html).toContain('Install Ollama ↗');
     expect(html).toContain('02 Connect providers');
     expect(html).toContain('03 Model priority');

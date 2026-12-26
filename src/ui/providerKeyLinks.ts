@@ -8,5 +8,6 @@ export const providerKeyLinks: Record<ProviderId, { url: string; guidance: strin
   gemini: { url: 'https://aistudio.google.com/apikey', guidance: 'Create a key in a Google AI Studio project without billing. Saving asks you to confirm the free tier; Google may use free-tier prompts for training.' },
   zai: { url: 'https://z.ai/manage-apikey/apikey-list', guidance: 'Create a Z.AI API key. Only the free Flash models are used.' },
   groq: { url: 'https://console.groq.com/keys', guidance: 'Create a key in GroqCloud. Free tier limits depend on your account.' },
-  cerebras: { url: 'https://cloud.cerebras.ai/', guidance: 'Open API Keys in the Cerebras Cloud Console. Check your account quota.' }
+  cerebras: { url: 'https://cloud.cerebras.ai/', guidance: 'Open API Keys in the Cerebras Cloud Console. Check your account quota.' },
+  kilo: { url: 'https://kilo.ai/docs/gateway/usage-and-billing', guidance: 'No key needed. Turn it on in its card. Free models may train on your prompts.' }
 };

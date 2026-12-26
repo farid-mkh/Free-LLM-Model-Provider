@@ -1,6 +1,7 @@
 import { it, expect, vi, afterEach } from 'vitest';
 import { ZaiAdapter } from '../src/providers/zai';
 import { GoogleGeminiAdapter } from '../src/providers/googleGemini';
+import { KiloAdapter } from '../src/providers/kilo';
 import type { Model } from '../src/types';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -43,4 +44,26 @@ it('returns thought signatures with tool history, using a placeholder for unknow
   await adapter.stream(model, history('other'), [], undefined, 'key', signal(), () => {});
   expect(bodies[1].messages[0].tool_calls[0].extra_content).toEqual(signature);
   expect(bodies[2].messages[0].tool_calls[0].extra_content).toEqual({ google: { thought_signature: 'skip_thought_signature_validator' } });
+});
+
+it('does not contact Kilo while it is off', async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  for (const adapter of [new KiloAdapter()]) {
+    expect(await adapter.discover('key', signal())).toEqual([]);
+    expect(() => adapter.stream({} as Model, [], [], undefined, 'key', signal(), () => {})).toThrow('turned off');
+  }
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('lists only free Kilo models and never sends a key', async () => {
+  const free = { prompt: '0', completion: '0' }, text = { output_modalities: ['text'] };
+  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ data: [
+    { id: 'a:free', pricing: free, architecture: text, context_length: 1000 },
+    { id: 'paid', pricing: { prompt: '1', completion: '1' }, architecture: text },
+    { id: 'zero-but-not-marked', pricing: free, architecture: text }
+  ] })));
+  vi.stubGlobal('fetch', fetchMock);
+  expect((await new KiloAdapter(() => true).discover('key', signal())).map(m => m.remoteId)).toEqual(['a:free']);
+  expect(fetchMock.mock.calls[0]?.[1].headers).toEqual({});
 });

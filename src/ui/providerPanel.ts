@@ -9,7 +9,7 @@ import type { TimeoutPreferences } from '../services/timeoutPreferences';
 import { providerKeyLinks } from './providerKeyLinks';
 import { ProviderError } from '../types';
 
-type PanelMessage = { type: 'ready' | 'refresh' | 'diagnostics' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' | 'diagnostics' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot'; enabled: boolean } | { type: 'enable'; provider: ProviderId; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -54,6 +54,12 @@ export class ProviderPanel implements vscode.Disposable {
       await this.publish();
       return;
     }
+    if (message.type === 'enable') {
+      if (typeof message.enabled !== 'boolean' || !this.registry.adapters.some(adapter => adapter.id === message.provider && adapter.optIn)) return;
+      await this.state?.update(`provider.${message.provider}.enabled`, message.enabled);
+      await this.refresh();
+      return;
+    }
     if (message.type === 'fallback') {
       if (typeof message.enabled !== 'boolean') return;
       await vscode.workspace.getConfiguration('freeLlm').update('automaticFallback', message.enabled, vscode.ConfigurationTarget.Global);
@@ -94,7 +100,7 @@ export class ProviderPanel implements vscode.Disposable {
     }
     if (message.type !== 'save' && message.type !== 'remove') return;
     if (typeof message.provider !== 'string' || !this.registry.adapters.some(p => p.id === message.provider)) return;
-    if (message.provider === 'ollama') return;
+    if (message.provider === 'ollama' || this.registry.get(message.provider).optIn) return;
     if (message.type === 'save') {
       if (typeof message.key !== 'string' || !message.key.trim() || message.key.length > 4096) {
         await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: 'Enter a valid API key before saving.' });
@@ -174,6 +180,8 @@ export class ProviderPanel implements vscode.Disposable {
       id: adapter.id,
       label: adapter.label,
       requiresKey: adapter.requiresKey,
+      optIn: !!adapter.optIn,
+      enabled: !!adapter.enabled?.(),
       hasKey: !!(await this.credentials.get(adapter.id)),
       status: this.lastStatus[adapter.id] ?? 'Checking provider…',
       note: adapter.status,
@@ -202,7 +210,7 @@ function escapeHtml(text: string): string {
 export function renderPanel(registry: ProviderRegistry, cspSource: string, version = 'development'): string {
   const nonce = randomBytes(16).toString('base64');
   const providerOptions = registry.adapters.map(adapter => `<option value="${escapeHtml(adapter.id)}">${escapeHtml(adapter.label)}</option>`).join('');
-  const providerCards = registry.adapters.map(adapter => `<article class="provider-card" data-provider="${escapeHtml(adapter.id)}"><div class="provider-head"><strong>${escapeHtml(adapter.label)}</strong><span class="provider-badge">Checking…</span></div><p class="provider-detail">Checking provider…</p><div class="provider-actions"><button type="button" class="choose-provider secondary" data-provider="${escapeHtml(adapter.id)}">${adapter.id === 'ollama' ? 'Local setup' : adapter.requiresKey ? 'Add or update key' : 'Set optional key'}</button><button type="button" class="open-key-page link-button" data-provider="${escapeHtml(adapter.id)}">${adapter.id === 'ollama' ? 'Install Ollama ↗' : adapter.requiresKey ? 'Get API key ↗' : 'Key dashboard ↗'}</button></div></article>`).join('');
+  const providerCards = registry.adapters.map(adapter => `<article class="provider-card" data-provider="${escapeHtml(adapter.id)}"><div class="provider-head"><strong>${escapeHtml(adapter.label)}</strong><span class="provider-badge">Checking…</span></div><p class="provider-detail">Checking provider…</p><div class="provider-actions">${adapter.optIn ? `<label class="switch"><input type="checkbox" class="provider-switch" data-provider="${escapeHtml(adapter.id)}" /> Use without a key</label>` : `<button type="button" class="choose-provider secondary" data-provider="${escapeHtml(adapter.id)}">${adapter.id === 'ollama' ? 'Local setup' : adapter.requiresKey ? 'Add or update key' : 'Set optional key'}</button>`}<button type="button" class="open-key-page link-button" data-provider="${escapeHtml(adapter.id)}">${adapter.id === 'ollama' ? 'Install Ollama ↗' : adapter.optIn ? 'Limits and privacy ↗' : adapter.requiresKey ? 'Get API key ↗' : 'Key dashboard ↗'}</button></div></article>`).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
   <style>
@@ -274,7 +282,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     </div>
     <div id="notice" role="status" aria-live="polite"></div>
     <section id="panel-keys" role="tabpanel" aria-labelledby="tab-keys" class="card">
-      <div class="section-heading"><div><h2>Connect a provider</h2><p class="muted">Open its key page and save a key here. Local Ollama needs no key; LLM7.io may work anonymously.</p></div></div>
+      <div class="section-heading"><div><h2>Connect a provider</h2><p class="muted">Open its key page and save a key here. Local Ollama needs no key; LLM7.io may work anonymously. Kilo Gateway needs no key and is off until you switch it on.</p></div></div>
       <div id="provider-grid" class="provider-grid">${providerCards}</div>
       <div class="key-editor"><div class="stack"><label for="provider">Selected provider</label><select id="provider">${providerOptions}</select>
       <span id="key-state" class="muted">Checking key…</span><span id="provider-note" class="muted"></span>
@@ -317,6 +325,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       providerSelect.value = button.dataset.provider; keyInput.value = ''; showProvider(); keyInput.focus();
     });
     for (const button of document.querySelectorAll('.open-key-page')) button.addEventListener('click', () => vscode.postMessage({ type: 'openKeyPage', provider: button.dataset.provider }));
+    for (const input of document.querySelectorAll('.provider-switch')) input.addEventListener('change', () => vscode.postMessage({ type: 'enable', provider: input.dataset.provider, enabled: input.checked }));
     byId('save-timeout').addEventListener('click', () => {
       const value = Number(byId('request-timeout').value);
       if (!Number.isInteger(value) || value < 1000 || value > 300000) { notice.textContent = 'Timeout must be between 1,000 and 300,000 milliseconds.'; return; }
@@ -324,8 +333,8 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     });
     function showProvider() {
       const item = state?.providers.find(p => p.id === providerSelect.value); if (!item) return;
-      byId('key-state').textContent = item.id === 'ollama' ? 'No API key needed' : item.hasKey ? 'API key saved' : (item.requiresKey ? 'API key required' : 'Key optional; anonymous access may work');
-      byId('key-row').hidden = item.id === 'ollama';
+      byId('key-state').textContent = item.id === 'ollama' || item.optIn ? 'No API key needed' : item.hasKey ? 'API key saved' : (item.requiresKey ? 'API key required' : 'Key optional; anonymous access may work');
+      byId('key-row').hidden = item.id === 'ollama' || item.optIn;
       keyInput.placeholder = item.hasKey ? '******** (saved; type to replace)' : 'Paste one provider API key';
       byId('provider-note').textContent = item.keyGuidance;
       const models = byId('selected-models'); models.replaceChildren();
@@ -393,7 +402,8 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       for (const item of message.providers) {
         const card = [...document.querySelectorAll('.provider-card')].find(card => card.dataset.provider === item.id);
         if (!card) continue;
-        card.querySelector('.provider-badge').textContent = item.id === 'ollama' ? 'Local · no key' : item.hasKey ? 'Key saved' : (item.requiresKey ? 'Key needed' : 'Key optional');
+        const toggle = card.querySelector('.provider-switch'); if (toggle) toggle.checked = item.enabled;
+        card.querySelector('.provider-badge').textContent = item.id === 'ollama' ? 'Local · no key' : item.optIn ? (item.enabled ? 'On' : 'Off') : item.hasKey ? 'Key saved' : (item.requiresKey ? 'Key needed' : 'Key optional');
         card.querySelector('.provider-detail').textContent = item.status + ' ' + item.note;
       }
       firstModel.replaceChildren();

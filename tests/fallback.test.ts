@@ -163,3 +163,20 @@ it('counts tool definitions against the input limit', async () => {
   await expect(s.provider.provideLanguageModelChatResponse({ id: first.id } as any, [], { toolMode: 1, tools } as any, { report: s.report }, token)).rejects.toMatchObject({ message: 'Request exceeds this model’s input limit.' });
   expect(s.adapters.openrouter.stream).not.toHaveBeenCalled();
 });
+
+it('treats a Kilo rate limit as covering every Kilo model', async () => {
+  const one: Model = { ...first, id: 'kilo:one', provider: 'kilo', remoteId: 'one' };
+  const two: Model = { ...one, id: 'kilo:two', remoteId: 'two' };
+  const kiloStream = vi.fn(async () => { throw new ProviderError('rate_limit', 'quota'); });
+  const otherStream = vi.fn(async () => {});
+  const adapters: Record<string, object> = {
+    kilo: { id: 'kilo', label: 'Kilo', discover: async () => [one, two], stream: kiloStream },
+    llm7: { id: 'llm7', label: 'LLM7', discover: async () => [second], stream: otherStream }
+  };
+  const provider = new FreeLanguageModelProvider({ get: (id: string) => adapters[id] } as any, { get: async () => undefined } as any, () => 1000, () => true, () => [one.id, two.id, second.id]);
+  (provider as any).models = new Map([one, two, second].map(m => [m.id, m]));
+  const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as any;
+  await provider.provideLanguageModelChatResponse({ id: one.id } as any, [], { toolMode: 1 } as any, { report: vi.fn() }, token);
+  expect(kiloStream).toHaveBeenCalledTimes(1);
+  expect(otherStream).toHaveBeenCalledOnce();
+});

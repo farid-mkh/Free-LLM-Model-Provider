@@ -33,11 +33,14 @@ Drag models in **Model priority** to set the first autocomplete model and the fa
 | **OpenRouter** | Live zero-priced `:free` text variants | OpenRouter API key; free rate and daily limits apply |
 | **Z.AI** | GLM-4.7-Flash and GLM-4.5-Flash only, which Z.AI prices as free | Z.AI API key; rate limits apply |
 | **Google Gemini** | Text models on Google's free-tier list | API key from a project **without billing**, confirmed by you; rate limits apply |
+| **Kilo Gateway** (off by default) | Models Kilo lists as free | No key. Per-IP limits. **Kilo marks its free models as possibly training on your prompts** |
 | **LLM7.io** | Models whose live API reports zero input and output prices | Anonymous access may work; quotas apply |
 
 OpenCode, Groq, and Cerebras appear in the provider panel, but this version does **not** expose their models.
 
-**Gemini is different from the other providers.** Its API cannot show whether a project is billed, so the extension relies on your confirmation when you save the key. If billing is enabled on that project, requests can be charged. Google may use free-tier prompts and code to improve its products, and human reviewers may read them. Removing the key also removes the confirmation. A model listed by the `free-llm-models` discovery catalog is not treated as free by itself. For OpenRouter and LLM7.io, missing pricing means **unknown**, and unknown or paid models are excluded. The Z.AI and Gemini model lists are fixed in the extension and can go out of date.
+**Gemini is different from the other providers.** Its API cannot show whether a project is billed, so the extension relies on your confirmation when you save the key. If billing is enabled on that project, requests can be charged. Google may use free-tier prompts and code to improve its products, and human reviewers may read them. Removing the key also removes the confirmation. A model listed by the `free-llm-models` discovery catalog is not treated as free by itself. Turn Kilo Gateway on with the switch in its panel card. Once on, automatic fallback and autocomplete can send your code to it.
+
+For OpenRouter and LLM7.io, missing pricing means **unknown**, and unknown or paid models are excluded. The Z.AI and Gemini model lists are fixed in the extension and can go out of date.
 
 ## Privacy and limits
 
