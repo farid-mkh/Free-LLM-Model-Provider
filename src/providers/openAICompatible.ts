@@ -20,6 +20,7 @@ export function httpError(response: Response): ProviderError {
   if (response.status === 401) return new ProviderError('auth', 'Provider rejected the API key.');
   if (response.status === 403) return new ProviderError('auth', 'Provider denied access. Check account permissions, network policy, and region.');
   if (response.status === 429) return new ProviderError('rate_limit', 'Provider quota or rate limit reached.', response.headers.get('retry-after') ?? undefined);
+  if (response.status === 413) return new ProviderError('provider', 'Request is too large for this provider\'s limit (HTTP 413).');
   return new ProviderError('provider', `Provider returned HTTP ${response.status}.`);
 }
 function transportError(error: unknown): ProviderError {

@@ -121,7 +121,7 @@
         "freeLlm.automaticFallback": {
           "type": "boolean",
           "default": true,
-          "description": "When a request fails before any output, try other compatible free models in your configured priority order. Gemini is included only after you confirm its free tier."
+          "description": "When a request fails before any output, try other compatible free models in your configured priority order. Gemini and Groq are included only after you confirm their free tiers."
         },
         "freeLlm.autocompleteDebounceMs": {
           "type": "number",

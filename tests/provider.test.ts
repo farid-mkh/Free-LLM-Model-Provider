@@ -17,9 +17,9 @@ describe('catalog and registry', () => {
     expect(catalog.providers().length).toBeGreaterThan(0);
     expect(catalog.byProvider('cerebras').length).toBeGreaterThan(0);
   });
-  it('registers nine distinct adapters including local Ollama', () => {
+  it('registers eight distinct adapters including local Ollama', () => {
     const registry = new ProviderRegistry();
-    expect(registry.adapters.map(a => a.id)).toEqual(['ollama', 'openrouter', 'zai', 'gemini', 'llm7', 'opencode', 'groq', 'cerebras', 'kilo']);
+    expect(registry.adapters.map(a => a.id)).toEqual(['ollama', 'openrouter', 'zai', 'gemini', 'llm7', 'groq', 'cerebras', 'kilo']);
     expect(registry.get('ollama')).toBe(registry.adapters[0]);
   });
 });

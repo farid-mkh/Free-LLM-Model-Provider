@@ -11,6 +11,12 @@ import { ProviderError } from '../types';
 
 type PanelMessage = { type: 'ready' | 'refresh' | 'diagnostics' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'toolModel'; modelId: string } | { type: 'copilot' | 'noTraining'; enabled: boolean } | { type: 'enable'; provider: ProviderId; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
+/** Providers whose key is saved only after the user confirms that requests will not be billed. */
+const confirmations: Partial<Record<ProviderId, { title: string; confirm: string; detail: string }>> = {
+  gemini: { title: 'Use this Gemini key on the free tier?', confirm: 'This project has no billing', detail: 'The extension cannot check billing. If the key\'s project has billing enabled, requests can be charged.\n\nGoogle may use free-tier prompts and code to improve its products, and human reviewers may read them. Automatic fallback and autocomplete can send requests to Gemini.' },
+  groq: { title: 'Use this Groq key on the Free plan?', confirm: 'This account is on the Free plan', detail: 'The extension cannot check your plan. If the key\'s organization is on a paid plan, requests can be charged.\n\nAutomatic fallback and autocomplete can send your code to Groq.' }
+};
+
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private queue: Promise<void> = Promise.resolve();
@@ -109,22 +115,23 @@ export class ProviderPanel implements vscode.Disposable {
         await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: 'Enter a valid API key before saving.' });
         return;
       }
-      if (message.provider !== 'gemini') { await this.saveKey(message.provider, message.key); return; }
-      // The API cannot show whether a Gemini project is billed, so the user has to confirm it for each key.
-      const confirm = 'This project has no billing';
-      const choice = await vscode.window.showWarningMessage('Use this Gemini key on the free tier?', { modal: true, detail: 'The extension cannot check billing. If the key\'s project has billing enabled, requests can be charged.\n\nGoogle may use free-tier prompts and code to improve its products, and human reviewers may read them. Automatic fallback and autocomplete can send requests to Gemini.' }, confirm);
-      if (choice !== confirm) { await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: 'Google Gemini key was not saved: the free tier was not confirmed.' }); return; }
-      const before = this.state?.get<boolean>('gemini.freeTierConfirmed') === true;
-      await this.state?.update('gemini.freeTierConfirmed', true);
+      const prompt = confirmations[message.provider];
+      if (!prompt) { await this.saveKey(message.provider, message.key); return; }
+      // These APIs cannot show whether an account is billed, so the user has to confirm it for each key.
+      const { confirm, title, detail } = prompt, flag = `${message.provider}.freeTierConfirmed`;
+      const choice = await vscode.window.showWarningMessage(title, { modal: true, detail }, confirm);
+      if (choice !== confirm) { await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${this.registry.get(message.provider).label} key was not saved: the free tier was not confirmed.` }); return; }
+      const before = this.state?.get<boolean>(flag) === true;
+      await this.state?.update(flag, true);
       let saved = false;
       try { saved = await this.saveKey(message.provider, message.key); }
       finally {
-        if (!saved && !before) { await this.state?.update('gemini.freeTierConfirmed', false); await this.refresh(); }
+        if (!saved && !before) { await this.state?.update(flag, false); await this.refresh(); }
       }
       return;
     } else {
       await this.credentials.remove(message.provider);
-      if (message.provider === 'gemini') await this.state?.update('gemini.freeTierConfirmed', false);
+      if (confirmations[message.provider]) await this.state?.update(`${message.provider}.freeTierConfirmed`, false);
       await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${this.registry.get(message.provider).label} key removed.` });
     }
     await this.refresh();
@@ -162,7 +169,7 @@ export class ProviderPanel implements vscode.Disposable {
           return false;
         }
         await this.panel?.webview.postMessage({ type: 'keySaved', provider: provider });
-        await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key saved. ${added.length} ${provider === 'gemini' ? 'free-tier' : 'verified free'} model${added.length === 1 ? '' : 's'} available: ${added.map(model => model.name).join(', ')}.` });
+        await this.panel?.webview.postMessage({ type: 'notice', scope: 'key', text: `${adapter.label} key saved. ${added.length} ${confirmations[provider] ? 'free-tier' : 'verified free'} model${added.length === 1 ? '' : 's'} available: ${added.map(model => model.name).join(', ')}.` });
         return true;
       } catch (error) {
         if (previous) await this.credentials.set(provider, previous);
@@ -282,7 +289,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <span class="muted">Uses only Ollama, Z.AI, and OpenRouter with data collection denied, based on their published terms.</span></div></div>
       <p class="muted">No ghost text? With a code editor focused, run <strong>Free LLM: Diagnose Autocomplete</strong> from the Command Palette for a direct check. <button id="show-diagnostics" class="link-button" type="button">Open diagnostic log</button></p>
       <div class="subsection"><h2>Chat fallback</h2><label class="switch"><input id="fallback" type="checkbox" /> Automatically try another free model when a request fails</label>
-      <p class="muted">On by default. Switching stops after text or a tool call appears. Only free models are selected; Gemini depends on your confirmation that the project has no billing.</p></div>
+      <p class="muted">On by default. Switching stops after text or a tool call appears. Only free models are selected; Gemini and Groq depend on your confirmation that the account is not billed.</p></div>
     </section>
     <div class="tabs" role="tablist" aria-label="Provider settings">
       <button id="tab-keys" role="tab" aria-selected="true" aria-controls="panel-keys" type="button">02 Connect providers</button>
@@ -305,7 +312,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <h2>Model priority</h2><p class="muted">Drag to reorder, or use the arrow buttons. This is the fallback order when a request fails. It also picks the tools model when none is chosen.</p>
       <ol id="priority-list" class="priority-list"></ol>
     </section>
-    <footer>Keys are stored in VS Code SecretStorage. Remote models must be priced as free; Gemini relies on your free-tier confirmation. Ollama models run locally without a provider fee. Open Chat → Manage Language Models to control picker visibility.</footer>
+    <footer>Keys are stored in VS Code SecretStorage. Remote models must be priced as free; Gemini and Groq rely on your free-tier confirmation. Ollama models run locally without a provider fee. Open Chat → Manage Language Models to control picker visibility.</footer>
   </main><script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const byId = id => document.getElementById(id);

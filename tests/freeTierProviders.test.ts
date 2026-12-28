@@ -1,6 +1,7 @@
 import { it, expect, vi, afterEach } from 'vitest';
 import { ZaiAdapter } from '../src/providers/zai';
 import { GoogleGeminiAdapter } from '../src/providers/googleGemini';
+import { GroqAdapter } from '../src/providers/groq';
 import { KiloAdapter } from '../src/providers/kilo';
 import { OllamaAdapter } from '../src/providers/ollama';
 import { OpenRouterAdapter } from '../src/providers/openRouter';
@@ -100,4 +101,32 @@ it('turns reasoning off for short requests and retries if the model requires it'
   await kilo.stream({ remoteId: 'a:free' } as Model, [], [], undefined, undefined, signal(), () => {}, 512);
   await kilo.stream({ remoteId: 'a:free' } as Model, [], [], undefined, undefined, signal(), () => {});
   expect(bodies.map(body => [body.reasoning, body.max_tokens])).toEqual([[{ enabled: false }, 1024], [undefined, 1024], [undefined, undefined]]);
+});
+
+it('sends nothing to Groq until the Free plan is confirmed', async () => {
+  const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
+  const adapter = new GroqAdapter();
+  expect(await adapter.discover('key', signal())).toEqual([]);
+  expect(() => adapter.stream({ remoteId: 'openai/gpt-oss-20b' } as Model, [], [], undefined, 'key', signal(), () => {})).toThrow('Confirm');
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('lists only active free-plan Groq models with small limits', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [{ id: 'openai/gpt-oss-120b', active: true }, { id: 'openai/gpt-oss-20b', active: false }, { id: 'llama-3.3-70b-versatile' }] }))));
+  const found = await new GroqAdapter(() => true).discover('key', signal());
+  expect(found.map(m => [m.remoteId, m.maxInputTokens, m.maxOutputTokens])).toEqual([['openai/gpt-oss-120b', 5000, 2000]]);
+  expect('noTraining' in new GroqAdapter()).toBe(false);
+});
+
+it.each([
+  ['openai/gpt-oss-20b', undefined, { max_tokens: 2000, include_reasoning: false, reasoning_effort: 'low' }],
+  ['openai/gpt-oss-20b', 128, { max_tokens: 1024, include_reasoning: false, reasoning_effort: 'low' }],
+  ['qwen/qwen3.8-27b', undefined, { max_tokens: 2000, reasoning_format: 'hidden' }],
+  ['qwen/qwen3.8-27b', 512, { max_tokens: 1024, reasoning_format: 'hidden', reasoning_effort: 'none' }]
+])('limits Groq output and hides reasoning for %s (%s)', async (remoteId, limit, expected) => {
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('data: [DONE]\n\n'));
+  vi.stubGlobal('fetch', fetchMock);
+  await new GroqAdapter(() => true).stream({ remoteId } as Model, [], [], undefined, 'key', signal(), () => {}, limit);
+  const { model, messages, stream, ...rest } = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body));
+  expect(rest).toEqual(expected);
 });

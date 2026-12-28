@@ -96,7 +96,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         found.set(adapter.id, models);
         statuses[adapter.id] = adapter.id === 'ollama'
           ? (models.length ? `${models.length} installed local models ready` : 'No local chat models installed. Pull a model with Ollama, then refresh.')
-          : (models.length ? (adapter.id === 'gemini' ? `${models.length} free-tier models (confirmed by you)` : `${models.length} verified free models`) : 'No eligible free models in live catalog');
+          : (models.length ? (adapter.id === 'gemini' || adapter.id === 'groq' ? `${models.length} free-tier models (confirmed by you)` : `${models.length} verified free models`) : 'No eligible free models in live catalog');
       } catch (error) { statuses[adapter.id] = error instanceof ProviderError ? `${error.kind}: ${error.message}` : 'Catalog unavailable'; }
       finally { timed.dispose(); }
     }));

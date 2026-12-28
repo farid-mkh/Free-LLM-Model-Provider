@@ -14,7 +14,7 @@ import { registerStatusView } from './ui/statusView';
 
 export async function activate(context: vscode.ExtensionContext) {
   const noTraining = () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('noTraining', false);
-  const registry = new ProviderRegistry(() => context.globalState.get<boolean>('gemini.freeTierConfirmed') === true, id => context.globalState.get<boolean>(`provider.${id}.enabled`) === true, noTraining), credentials = new CredentialManager(context.secrets);
+  const registry = new ProviderRegistry(id => context.globalState.get<boolean>(`${id}.freeTierConfirmed`) === true, id => context.globalState.get<boolean>(`provider.${id}.enabled`) === true, noTraining), credentials = new CredentialManager(context.secrets);
   const timeoutPreferences = new TimeoutPreferences(context.globalState);
   const timeout = () => timeoutPreferences.value();
   const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []), () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('showInCopilot', true), noTraining);

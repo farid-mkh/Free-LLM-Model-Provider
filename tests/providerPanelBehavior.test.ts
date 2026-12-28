@@ -152,22 +152,28 @@ it('restores the previous key when refresh yields no models after validation', a
   expect(postMessage.mock.calls.some(call => call[0].type === 'keySaved')).toBe(false);
 });
 
-it.each([[undefined, false], ['This project has no billing', true]])('saves a Gemini key only after confirmation (%s)', async (choice, accepted) => {
+it.each([
+  ['gemini', undefined, false], ['gemini', 'This project has no billing', true],
+  ['groq', undefined, false], ['groq', 'This account is on the Free plan', true]
+])('saves a %s key only after confirmation (%s)', async (id, choice, accepted) => {
   const vscode = await import('vscode');
   (vscode.window as any).showWarningMessage = vi.fn(async () => choice);
   let saved = '';
   const flags = new Map<string, unknown>();
   const state = { get: (key: string) => flags.get(key), update: async (key: string, value: unknown) => { flags.set(key, value); } };
-  const gemini = { ...models[0], provider: 'gemini' } as Model;
-  const adapter = { id: 'gemini', label: 'Google Gemini', requiresKey: true, status: '', discover: async () => [gemini] };
+  const model = { ...models[0], provider: id } as Model;
+  const adapter = { id, label: id, requiresKey: true, status: '', discover: async () => [model] };
   const credentials = { get: async () => saved, set: async (_p: string, key: string) => { saved = key; }, remove: async () => { saved = ''; } };
-  const provider = { list: () => saved ? [gemini] : [], refresh: async () => ({}) };
+  const provider = { list: () => saved ? [model] : [], refresh: async () => ({}) };
   const panel = new ProviderPanel({ adapters: [adapter], get: () => adapter } as any, credentials as any, provider as any, preferences as any, timeout as any, 'test', state as any);
   panel.show();
-  receive?.({ type: 'save', provider: 'gemini', key: 'new-key' });
+  receive?.({ type: 'save', provider: id, key: 'new-key' });
   await (panel as any).queue;
   expect(saved).toBe(accepted ? 'new-key' : '');
-  expect(flags.get('gemini.freeTierConfirmed') === true).toBe(accepted);
+  expect(flags.get(`${id}.freeTierConfirmed`) === true).toBe(accepted);
+  receive?.({ type: 'remove', provider: id });
+  await (panel as any).queue;
+  expect([saved, flags.get(`${id}.freeTierConfirmed`) === true]).toEqual(['', false]);
 });
 
 it('switches only keyless opt-in providers on and off', async () => {

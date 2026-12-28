@@ -61,14 +61,17 @@ This relies on what providers published in December 2026. The extension cannot v
 | **OpenRouter** | Live zero-priced `:free` text variants | OpenRouter API key; free rate and daily limits apply |
 | **Z.AI** | GLM-4.7-Flash and GLM-4.5-Flash only, which Z.AI prices as free | Z.AI API key; rate limits apply |
 | **Google Gemini** | Text models on Google's free-tier list | API key from a project **without billing**, confirmed by you; rate limits apply |
+| **Groq** | GPT-OSS 120B, GPT-OSS 20B and Qwen 3.8 27B | API key from an account on the **Free plan**, confirmed by you; small requests only |
 | **Kilo Gateway** (off by default) | Models Kilo lists as free | No key. Per-IP limits. **Kilo marks its free models as possibly training on your prompts** |
 | **LLM7.io** | Models whose live API reports zero input and output prices | Anonymous access may work; quotas apply |
 
-OpenCode, Groq, and Cerebras appear in the provider panel, but this version does **not** expose their models.
+Cerebras appears in the provider panel, but this version does **not** expose its models. OpenCode is not included: its free chat models may only be used from OpenCode itself.
+
+**Groq's free limits are small.** Groq's documentation lists about 10 requests a minute, 100 a day and 8,000 tokens a minute for each of these models; check your console for your own limits. The extension therefore gives Groq an input limit of about 5,000 tokens and asks for at most 2,000 output tokens. Automatic fallback skips Groq for larger requests. If you select a Groq model yourself, a larger request, including most Agent mode requests, returns an input-limit error. Autocomplete can use up the daily allowance quickly. The API cannot show your plan, so the extension relies on your confirmation; a paid account can be charged. Groq is skipped in No training mode because its data page does not state a training policy.
 
 **Gemini is different from the other providers.** Its API cannot show whether a project is billed, so the extension relies on your confirmation when you save the key. If billing is enabled on that project, requests can be charged. Google may use free-tier prompts and code to improve its products, and human reviewers may read them. Removing the key also removes the confirmation. A model listed by the `free-llm-models` discovery catalog is not treated as free by itself. Turn Kilo Gateway on with the switch in its panel card. Once on, automatic fallback and autocomplete can send your code to it.
 
-For OpenRouter and LLM7.io, missing pricing means **unknown**, and unknown or paid models are excluded. The Z.AI and Gemini model lists are fixed in the extension and can go out of date.
+For OpenRouter and LLM7.io, missing pricing means **unknown**, and unknown or paid models are excluded. The Z.AI, Gemini and Groq model lists are fixed in the extension and can go out of date.
 
 ## Privacy and limits
 

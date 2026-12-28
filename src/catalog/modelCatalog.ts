@@ -8,7 +8,7 @@ export class ModelCatalog {
   providers() { return library.providers(); }
   byProvider(name: string) { return library.byProvider(name).filter(valid); }
   matches(provider: string, id: string, name = id): boolean {
-    const aliases: Record<string, string[]> = { llm7: ['llm7-io'], gemini: ['google-gemini'], openrouter: [], groq: [], cerebras: ['cerebras'], opencode: ['opencode'] };
+    const aliases: Record<string, string[]> = { llm7: ['llm7-io'], gemini: ['google-gemini'], openrouter: [], groq: [], cerebras: ['cerebras'] };
     return (aliases[provider] ?? []).some(p => this.byProvider(p).some(m => m.id === id || m.name === id || m.name === name));
   }
 }
