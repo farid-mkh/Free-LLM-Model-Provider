@@ -11,8 +11,8 @@ import { KiloAdapter } from './kilo';
 import type { ProviderId } from '../types';
 export class ProviderRegistry {
   readonly adapters: readonly ProviderAdapter[];
-  constructor(geminiConfirmed: () => boolean = () => false, enabled: (id: ProviderId) => boolean = () => false) {
-    this.adapters = [new OllamaAdapter(), new OpenRouterAdapter(), new ZaiAdapter(), new GoogleGeminiAdapter(geminiConfirmed), new Llm7Adapter(), new OpenCodeAdapter(), new GroqAdapter(), new CerebrasAdapter(), new KiloAdapter(() => enabled('kilo'))];
+  constructor(geminiConfirmed: () => boolean = () => false, enabled: (id: ProviderId) => boolean = () => false, noTraining: () => boolean = () => false) {
+    this.adapters = [new OllamaAdapter(), new OpenRouterAdapter(noTraining), new ZaiAdapter(), new GoogleGeminiAdapter(geminiConfirmed), new Llm7Adapter(), new OpenCodeAdapter(), new GroqAdapter(), new CerebrasAdapter(), new KiloAdapter(() => enabled('kilo'))];
   }
   get(id: ProviderId): ProviderAdapter { const adapter = this.adapters.find(p => p.id === id); if (!adapter) throw new Error(`Unknown provider: ${id}`); return adapter; }
 }

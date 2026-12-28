@@ -13,10 +13,11 @@ import { registerAssistant } from './tools/assistant';
 import { registerStatusView } from './ui/statusView';
 
 export async function activate(context: vscode.ExtensionContext) {
-  const registry = new ProviderRegistry(() => context.globalState.get<boolean>('gemini.freeTierConfirmed') === true, id => context.globalState.get<boolean>(`provider.${id}.enabled`) === true), credentials = new CredentialManager(context.secrets);
+  const noTraining = () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('noTraining', false);
+  const registry = new ProviderRegistry(() => context.globalState.get<boolean>('gemini.freeTierConfirmed') === true, id => context.globalState.get<boolean>(`provider.${id}.enabled`) === true, noTraining), credentials = new CredentialManager(context.secrets);
   const timeoutPreferences = new TimeoutPreferences(context.globalState);
   const timeout = () => timeoutPreferences.value();
-  const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []), () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('showInCopilot', true));
+  const provider = new FreeLanguageModelProvider(registry, credentials, timeout, () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('automaticFallback', true), () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []), () => vscode.workspace.getConfiguration('freeLlm').get<boolean>('showInCopilot', true), noTraining);
   const autocompletePreferences = new AutocompletePreferences(context.globalState);
   const panel = new ProviderPanel(registry, credentials, provider, autocompletePreferences, timeoutPreferences, String(context.extension.packageJSON.version), context.globalState);
   const diagnostics = vscode.window.createOutputChannel('Free LLM Model Provider');
@@ -35,6 +36,7 @@ export async function activate(context: vscode.ExtensionContext) {
     if (!autocompletePreferences.enabled()) { statusBar.text = '$(circle-slash) Free LLM: off'; statusBar.tooltip = `Inline autocomplete is off. ${openHint}`; return; }
     if (!inlineSuggestionsEnabled()) { statusBar.text = '$(warning) Free LLM: VS Code off'; statusBar.tooltip = `VS Code inline suggestions are disabled. Enable editor.inlineSuggest.enabled. ${openHint}`; return; }
     const selected = provider.getModelInformation(autocompletePreferences.model());
+    if (!selected && provider.skipped(autocompletePreferences.model())) { statusBar.text = '$(warning) Free LLM: model skipped'; statusBar.tooltip = `No training mode skips the selected autocomplete model. Choose another or turn the mode off. ${openHint}`; return; }
     if (!selected) { statusBar.text = '$(warning) Free LLM: choose model'; statusBar.tooltip = `Inline autocomplete is on, but the selected model is unavailable. Refresh models or choose another. ${openHint}`; return; }
     const descriptions: Record<SuggestionActivity, string> = {
       idle: `Autocomplete ready with ${selected.name}. Suggestions start after a typing pause.`,
@@ -66,6 +68,8 @@ export async function activate(context: vscode.ExtensionContext) {
     if (resetTimer) clearTimeout(resetTimer);
     activity = 'waiting'; activityDetail = ''; renderStatus();
     const version = event.document.version;
+    // Wait out the request delay first, or the recovery trigger would skip it.
+    const delay = vscode.workspace.getConfiguration('freeLlm').get<number>('autocompleteDebounceMs', 300);
     triggerTimer = setTimeout(() => {
       if (activity !== 'waiting' || !autocompletePreferences.enabled() || !inlineSuggestionsEnabled() || !provider.getModelInformation(autocompletePreferences.model())) return;
       if (vscode.window.activeTextEditor?.document !== event.document || event.document.version !== version) return;
@@ -74,10 +78,11 @@ export async function activate(context: vscode.ExtensionContext) {
         log('autocomplete recovery trigger failed in VS Code');
         if (activity === 'waiting') { activity = 'blocked'; activityDetail = 'VS Code could not trigger inline suggestions. Run Free LLM: Diagnose Autocomplete.'; renderStatus(); }
       });
-    }, 650);
-    waitingTimer = setTimeout(() => { if (activity === 'waiting') { activity = 'blocked'; log('autocomplete provider was not called after an edit'); renderStatus(); } }, 2200);
+    }, 650 + delay);
+    waitingTimer = setTimeout(() => { if (activity === 'waiting') { activity = 'blocked'; log('autocomplete provider was not called after an edit'); renderStatus(); } }, 2200 + delay);
   };
   renderStatus(); statusBar.show();
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('freeLlm.noTraining')) provider.notifyChatVisibilityChanged(); }));
   context.subscriptions.push(provider, panel, statusMenu, statusBar, diagnostics, { dispose: () => { if (resetTimer) clearTimeout(resetTimer); if (waitingTimer) clearTimeout(waitingTimer); if (triggerTimer) clearTimeout(triggerTimer); } }, autocompletePreferences.onDidChange(() => { if (waitingTimer) clearTimeout(waitingTimer); if (triggerTimer) clearTimeout(triggerTimer); activity = 'idle'; activityDetail = ''; renderStatus(); }), provider.onDidChangeLanguageModelChatInformation(renderStatus), vscode.workspace.onDidChangeConfiguration(renderStatus), vscode.window.onDidChangeActiveTextEditor(() => { if (waitingTimer) clearTimeout(waitingTimer); if (triggerTimer) clearTimeout(triggerTimer); activity = 'idle'; renderStatus(); }), vscode.workspace.onDidChangeTextDocument(onTextChange), vscode.lm.registerLanguageModelChatProvider('free-llm', provider), vscode.languages.registerInlineCompletionItemProvider([{ scheme: 'file' }, { scheme: 'untitled' }], inlineProvider));
   context.subscriptions.push(
     vscode.commands.registerCommand('freeLlm.openStatusMenu', () => statusMenu.show()),

@@ -51,6 +51,8 @@ export function orderFallbackModels(models: Model[], priority: readonly string[]
 export interface ToolRequest { onModel(name: string, providerLabel: string): void }
 
 const discoveryTtlMs = 5 * 60_000;
+// How long to skip a model that no provider will serve with data collection denied.
+const unservedMs = 10 * 60_000;
 const defaultCooldownMs = 60_000;
 const maxCooldownMs = 60 * 60_000;
 // Each timeout costs a full request timeout, so stop trying after this many.
@@ -67,6 +69,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   private readonly change = new vscode.EventEmitter<void>();
   private readonly discovery = new Map<string, { at: number; key: string | undefined; models: Model[] }>();
   private readonly cooling = new Map<string, number>();
+  private readonly unserved = new Map<string, number>();
   readonly onDidChangeLanguageModelChatInformation = this.change.event;
   private readonly statusChange = new vscode.EventEmitter<void>();
   readonly onDidChangeStatus = this.statusChange.event;
@@ -76,12 +79,12 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     return this.list().flatMap(model => { const until = this.cooling.get(model.id) ?? 0; return until > Date.now() ? [{ model, until }] : []; });
   }
   providerLabel(id: Model['provider']): string { return this.registry.get(id).label; }
-  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number, private readonly fallbackEnabled: () => boolean = () => true, private readonly modelPriority: () => string[] = () => [], private readonly showInCopilot: () => boolean = () => true) {}
+  constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number, private readonly fallbackEnabled: () => boolean = () => true, private readonly modelPriority: () => string[] = () => [], private readonly showInCopilot: () => boolean = () => true, private readonly noTraining: () => boolean = () => false) {}
   async refresh(keepCooldowns = false): Promise<Record<string, string>> {
     const discovered = new Map<string, Model>();
     const statuses: Record<string, string> = {};
     const found = new Map<string, Model[]>();
-    if (!keepCooldowns) this.cooling.clear();
+    if (!keepCooldowns) { this.cooling.clear(); this.unserved.clear(); }
     await Promise.all(this.registry.adapters.map(async adapter => {
       const timed = timedSignal(new vscode.CancellationTokenSource().token, this.timeoutMs());
       try {
@@ -110,13 +113,17 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     return models;
   }
   list() { return [...this.models.values()]; }
-  notifyChatVisibilityChanged() { this.change.fire(); }
+  skipped(id: string): boolean { const model = this.models.get(id); return !!model && !this.allowed(model); }
+  private allowed(model: Model): boolean { return !this.noTraining() || this.registry.get(model.provider).noTraining === true; }
+  /** Models that may receive code under the current settings. */
+  usable(): Model[] { return this.list().filter(model => this.allowed(model)); }
+  notifyChatVisibilityChanged() { this.unserved.clear(); this.change.fire(); }
   getModelInformation(id: string): vscode.LanguageModelChatInformation | undefined {
     const model = this.models.get(id);
-    return model ? this.toInformation(model) : undefined;
+    return model && this.allowed(model) ? this.toInformation(model) : undefined;
   }
   provideLanguageModelChatInformation(): vscode.LanguageModelChatInformation[] {
-    return this.showInCopilot() ? this.list().map(m => this.toInformation(m)) : [];
+    return this.showInCopilot() ? this.usable().map(m => this.toInformation(m)) : [];
   }
   private toInformation(m: Model): vscode.LanguageModelChatInformation {
     return { id: m.id, name: m.name, family: m.remoteId, version: '1', maxInputTokens: m.maxInputTokens, maxOutputTokens: m.maxOutputTokens, capabilities: { toolCalling: m.tools }, detail: m.detail, tooltip: `${m.detail}. Requests are sent to ${this.registry.get(m.provider).label}.` };
@@ -125,6 +132,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     if (!tool && !this.showInCopilot() && options.modelOptions?.freeLlmAutocomplete !== true) throw new ProviderError('provider', 'Models are disabled in Copilot Chat. Enable them in Free LLM Providers.');
     const model = this.models.get(info.id);
     if (!model) throw new ProviderError('provider', 'Model is unavailable. Refresh Models to verify it again.');
+    if (!this.allowed(model)) throw new ProviderError('provider', 'This provider is skipped because "No training" mode is on. Choose another model or turn the mode off.');
     const tools = (options.tools ?? []).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema ?? { type: 'object', properties: {} } } }));
     const choice = options.toolMode === vscode.LanguageModelChatToolMode.Required ? 'required' : undefined;
     const input = convertMessages(messages, typeof options.modelOptions?.systemPrompt === 'string' ? options.modelOptions.systemPrompt : undefined);
@@ -132,15 +140,15 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     const estimatedInput = approximateTokens(JSON.stringify(input)) + (tools.length ? approximateTokens(JSON.stringify(tools)) : 0);
     const needsTools = tools.length > 0 || input.some(message => message.role === 'tool' || !!message.tool_calls?.length);
     const allowFallback = options.modelOptions?.freeLlmAutocomplete === true || this.fallbackEnabled();
-    const all = [model, ...(allowFallback ? orderFallbackModels(this.list().filter(other => other.id !== model.id && (model.provider !== 'ollama' || other.provider === 'ollama') && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
+    const all = [model, ...(allowFallback ? orderFallbackModels(this.usable().filter(other => other.id !== model.id && (model.provider !== 'ollama' || other.provider === 'ollama') && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
     // Skip rate-limited models until their cooldown ends. If all are cooling, try the selected one.
-    const ready = all.filter(candidate => (this.cooling.get(candidate.id) ?? 0) <= Date.now());
+    const ready = all.filter(candidate => (this.cooling.get(candidate.id) ?? 0) <= Date.now() && (candidate.id === model.id || (this.unserved.get(candidate.id) ?? 0) <= Date.now()));
     const candidates = !allowFallback || !ready.length ? [model] : ready;
     let lastError: ProviderError | undefined, rateLimit: ProviderError | undefined;
     let timeouts = 0;
     // Carry a skipped model's cooldown into the error, so the user still learns when to retry.
     const cooledUntil = this.cooling.get(model.id) ?? 0;
-    const skipped = !candidates.includes(model);
+    const skipped = !candidates.includes(model) && cooledUntil > Date.now();
     if (skipped) rateLimit = new ProviderError('rate_limit', 'Provider quota or rate limit reached.', String(Math.ceil((cooledUntil - Date.now()) / 1000)));
     for (const candidate of candidates) {
       if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');
@@ -191,6 +199,8 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
           const until = Date.now() + cooldownMs(failure.retryAfter);
           for (const item of limited) this.cooling.set(item.id, until);
           this.statusChange.fire();
+        } else if (this.noTraining() && candidate.provider === 'openrouter' && failure.message.includes('HTTP 404')) {
+          this.unserved.set(candidate.id, Date.now() + unservedMs);
         } else this.discovery.delete(candidate.provider);
         // A rejected key on the selected model needs the user's attention.
         if (emitted || !allowFallback || failure.kind === 'cancelled' || (selected && failure.kind === 'auth')) throw failure;

@@ -125,10 +125,10 @@
         },
         "freeLlm.autocompleteDebounceMs": {
           "type": "number",
-          "default": 0,
+          "default": 300,
           "minimum": 0,
           "maximum": 2000,
-          "description": "Optional extra delay before an automatic inline suggestion request, in milliseconds. VS Code already waits for typing to pause."
+          "description": "Delay before an automatic inline suggestion request, in milliseconds. A longer delay uses less free quota."
         },
         "freeLlm.modelPriority": {
           "type": "array",
@@ -137,6 +137,12 @@
           },
           "default": [],
           "description": "Preferred order of verified free models for rate-limit fallback. Manage in Free LLM Providers."
+        },
+        "freeLlm.noTraining": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Send code only to Ollama, Z.AI, and OpenRouter with data collection denied. Skips providers that may train on it."
         },
         "freeLlm.showInCopilot": {
           "type": "boolean",

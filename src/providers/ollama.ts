@@ -27,7 +27,7 @@ function contextWindow(show: any): number {
 }
 
 export class OllamaAdapter implements ProviderAdapter {
-  readonly id = 'ollama'; readonly label = 'Ollama (local)'; readonly requiresKey = false;
+  readonly id = 'ollama'; readonly label = 'Ollama (local)'; readonly requiresKey = false; readonly noTraining = true;
   readonly status = 'Runs installed local models on 127.0.0.1:11434. Cloud models are excluded; no API key is needed.';
 
   async discover(_key: string | undefined, signal: AbortSignal): Promise<Model[]> {
@@ -36,8 +36,10 @@ export class OllamaAdapter implements ProviderAdapter {
     const models: Model[] = [];
     for (const entry of catalog.models) {
       const name = entry?.name;
-      if (typeof name !== 'string' || !name || name.toLowerCase().endsWith(':cloud') || !(Number(entry.size) > 0) || typeof entry.digest !== 'string' || !entry.digest) continue;
+      if (typeof name !== 'string' || !name || /[:-]cloud$/i.test(name) || entry.remote_host || entry.remote_model || !(Number(entry.size) > 0) || typeof entry.digest !== 'string' || !entry.digest) continue;
       const show = await localJson('/api/show', signal, { model: name });
+      // Cloud models, including renamed copies, name the remote server they run on.
+      if (show?.remote_host || show?.remote_model) continue;
       if (!Array.isArray(show?.capabilities) || !show.capabilities.includes('completion')) continue;
       const context = contextWindow(show);
       const maxOutputTokens = Math.max(128, Math.min(4096, Math.floor(context / 4)));

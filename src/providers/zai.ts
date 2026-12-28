@@ -10,7 +10,7 @@ const freeModels = [
 ];
 
 export class ZaiAdapter implements ProviderAdapter {
-  readonly id = 'zai'; readonly label = 'Z.AI'; readonly requiresKey = true;
+  readonly id = 'zai'; readonly label = 'Z.AI'; readonly requiresKey = true; readonly noTraining = true;
   readonly status = 'Only the Flash models Z.AI prices as free are shown; rate limits apply.';
   async discover(key: string | undefined, signal: AbortSignal): Promise<Model[]> {
     if (!key) return [];

@@ -21,7 +21,7 @@ Use **Free LLM: Test Model** to check a model with a short request. For Ollama, 
 
 Models with verified tool support can be used in Agent mode. The extension advertises tool calling only when the provider reports it. You can hide this extension's models from Chat and Agent without turning off autocomplete.
 
-Inline suggestions appear after a typing pause in saved or untitled code files; press **Tab** to accept one. The status bar shows **waiting**, **generating**, **suggested**, **no suggestion**, or **failed** for this extension's requests. Click it for quick on/off controls and diagnostics. VS Code may also show suggestions from other installed extensions.
+If you type the start of a suggestion, the rest is shown again without a new request. Inline suggestions appear after a typing pause in saved or untitled code files; press **Tab** to accept one. The status bar shows **waiting**, **generating**, **suggested**, **no suggestion**, or **failed** for this extension's requests. Click it for quick on/off controls and diagnostics. VS Code may also show suggestions from other installed extensions.
 
 Drag models in **Model priority** to set the first autocomplete model and the fallback order. When a request fails (rate limit, server error, timeout, or removed model), the extension tries another compatible free model. A rejected API key on the selected model is reported instead, and fallback stops after two timeouts. A rate-limited model is skipped until the provider's retry time, or for one minute. Model lists are reused for up to five minutes. Chat fallback is on by default and can be turned off in the panel; autocomplete always falls back. Fallback only happens before any response or tool call is emitted. It can send a request to any connected provider, including Gemini. When the selected model is local Ollama, fallback stays with local Ollama models.
 
@@ -39,6 +39,19 @@ These run only when you start them. Each uses the first available model in your 
 **Free LLM Status** in the Explorer lists each provider and counts down rate-limit cooldowns.
 
 Diffs skip lock files and files that commonly hold secrets, such as `.env` and key files. This check uses file names only, so secrets written inside other files are still sent. Large inputs are trimmed to fit the model.
+
+## No training mode
+
+Turn on **No training** in the provider panel to stop code going to providers that may train on it. It covers Chat, Agent mode, autocomplete, the tools, and fallback.
+
+| Provider | In this mode | Basis |
+| --- | --- | --- |
+| Ollama | Used | Runs on your machine |
+| Z.AI | Used | Its terms for business users of the API say it does not train on your content, except to prevent abuse, keep the service safe, or handle your support requests |
+| OpenRouter | Used, with `data_collection: deny` | Routes only to providers that do not collect user data. Some free models may then have no provider and fail |
+| Gemini, Kilo, LLM7.io | Skipped | They may train on it, or no statement found |
+
+This relies on what providers published in December 2026. The extension cannot verify what they do.
 
 ## Which providers work?
 

@@ -71,3 +71,23 @@ describe('inline autocomplete', () => {
     expect(completionItem(document, end as any, context, 'toString()')).toBeUndefined();
   });
 });
+
+it('reuses the rest of a suggestion while the user types it', async () => {
+  vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({ get: () => 0 } as any);
+  let line = 'const ';
+  const respond = vi.fn(async (_info: unknown, _messages: unknown, _options: unknown, progress: any) => progress.report(new vscode.LanguageModelTextPart('total = 0;')));
+  const model = { getModelInformation: () => ({ id: 'local', name: 'Local model' }), provideLanguageModelChatResponse: respond } as any;
+  const document = { uri: { scheme: 'file' }, isClosed: false, version: 1, lineCount: 1, languageId: 'typescript', lineAt: () => ({ text: line }) } as any;
+  const inline = new FreeInlineCompletionProvider(model, { enabled: () => true, model: () => 'local' } as any);
+  const run = async (kind = vscode.InlineCompletionTriggerKind.Automatic) => (await inline.provideInlineCompletionItems(document, { line: 0, character: line.length } as any, { triggerKind: kind } as any, { isCancellationRequested: false } as any))[0]?.insertText;
+  expect(await run()).toBe('total = 0;');
+  line = 'const tot';
+  expect(await run()).toBe('al = 0;');
+  expect(await run(vscode.InlineCompletionTriggerKind.Invoke)).toBe('al = 0;');
+  expect(respond).toHaveBeenCalledTimes(1);
+  line = 'const x';
+  await run();
+  expect(respond).toHaveBeenCalledTimes(2);
+  await run(vscode.InlineCompletionTriggerKind.Invoke);
+  expect(respond).toHaveBeenCalledTimes(3);
+});

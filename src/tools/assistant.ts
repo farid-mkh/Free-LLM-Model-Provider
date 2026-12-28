@@ -14,14 +14,14 @@ export function fitsModel(model: Model, system: string, prompt: string): boolean
 }
 
 function chooseModel(models: FreeLanguageModelProvider, priority: readonly string[]): Model | undefined {
-  const model = orderFallbackModels(models.list(), priority)[0];
+  const model = orderFallbackModels(models.usable(), priority)[0];
   // A local first choice means the code should stay on this machine.
   if (priority[0]?.startsWith('ollama:') && model?.provider !== 'ollama') {
     void vscode.window.showWarningMessage('Free LLM: your first model is local, but Ollama has no model available. Start Ollama and refresh, or change the model priority.');
     return undefined;
   }
   if (!model) {
-    void vscode.window.showWarningMessage('Free LLM: no model is available. Connect a provider first.');
+    void vscode.window.showWarningMessage(models.list().length ? 'Free LLM: No training mode skips every connected model. Connect Ollama, Z.AI or OpenRouter, or turn the mode off.' : 'Free LLM: no model is available. Connect a provider first.');
     void vscode.commands.executeCommand('freeLlm.openProviders');
   }
   return model;

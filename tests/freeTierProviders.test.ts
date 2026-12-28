@@ -2,6 +2,8 @@ import { it, expect, vi, afterEach } from 'vitest';
 import { ZaiAdapter } from '../src/providers/zai';
 import { GoogleGeminiAdapter } from '../src/providers/googleGemini';
 import { KiloAdapter } from '../src/providers/kilo';
+import { OllamaAdapter } from '../src/providers/ollama';
+import { OpenRouterAdapter } from '../src/providers/openRouter';
 import type { Model } from '../src/types';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -70,4 +72,20 @@ it('lists only free Kilo models and never sends a key', async () => {
   vi.stubGlobal('fetch', fetchMock);
   expect((await new KiloAdapter(() => true).discover('key', signal())).map(m => m.remoteId)).toEqual(['a:free']);
   expect(fetchMock.mock.calls[0]?.[1].headers).toEqual({});
+});
+
+it('asks OpenRouter to deny data collection only in no-training mode', async () => {
+  const bodies: any[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return sse({ choices: [{ delta: { content: 'ok' } }] }); }));
+  for (const on of [false, true]) await new OpenRouterAdapter(() => on).stream({ remoteId: 'a:free' } as Model, [], [], undefined, 'key', signal(), () => {});
+  expect(bodies.map(body => body.provider)).toEqual([undefined, { data_collection: 'deny' }]);
+});
+
+it('leaves out Ollama models that run in the cloud', async () => {
+  const entry = (name: string, extra = {}) => ({ name, size: 100, digest: 'd', ...extra });
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/api/tags')) return new Response(JSON.stringify({ models: [entry('gpt-oss:120b-cloud'), entry('tagged', { remote_host: 'h' }), entry('copy'), entry('local')] }));
+    return new Response(JSON.stringify({ capabilities: ['completion'], ...(JSON.parse(String(init?.body)).model === 'copy' ? { remote_model: 'm' } : {}) }));
+  }));
+  expect((await new OllamaAdapter().discover(undefined, signal())).map(m => m.remoteId)).toEqual(['local']);
 });

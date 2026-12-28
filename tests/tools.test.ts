@@ -145,3 +145,36 @@ it('lists models in registry order whichever provider answers first', async () =
   await provider.refresh();
   expect(provider.list().map(model => model.id)).toEqual([remote.id, local.id]);
 });
+
+it('sends nothing to providers that may train when the mode is on', async () => {
+  const sent: string[] = [];
+  const adapters = {
+    gemini: { id: 'gemini', label: 'Gemini', requiresKey: false, discover: async () => [{ ...remote, id: 'gemini:g', provider: 'gemini', remoteId: 'g' }], stream: vi.fn(async () => { sent.push('gemini'); }) },
+    zai: { id: 'zai', label: 'Z.AI', noTraining: true, requiresKey: false, discover: async () => [{ ...remote, id: 'zai:z', provider: 'zai', remoteId: 'z' }], stream: vi.fn(async () => { sent.push('zai'); throw new ProviderError('provider', 'down'); }) }
+  } as any;
+  const provider = new FreeLanguageModelProvider({ adapters: Object.values(adapters), get: (id: string) => adapters[id] } as any, { get: async () => undefined } as any, () => 1000, () => true, () => [], () => true, () => true);
+  await provider.refresh();
+  expect(provider.usable().map(m => m.id)).toEqual(['zai:z']);
+  expect(provider.getModelInformation('gemini:g')).toBeUndefined();
+  const [gemini, zai] = provider.list() as [Model, Model];
+  await ask(provider, zai, 's', 'p');
+  await expect(provider.provideLanguageModelChatResponse({ id: gemini.id } as any, [], { toolMode: 1 } as any, { report: vi.fn() }, { isCancellationRequested: false } as any)).rejects.toThrow('No training');
+  expect(sent).toEqual(['zai']);
+});
+
+it('does not retry an OpenRouter model that has no provider under the deny option', async () => {
+  const other = { ...remote, id: 'openrouter:b', remoteId: 'b' };
+  const stream = vi.fn(async (model: Model, _m: unknown, _t: unknown, _c: unknown, _k: unknown, _s: unknown, emit: (part: { text: string }) => void) => { if (model.remoteId === 'a') throw new ProviderError('provider', 'Provider returned HTTP 404.'); emit({ text: 'ok' }); });
+  const discover = vi.fn(async () => [remote, other]);
+  const adapter = { id: 'openrouter', label: 'OpenRouter', noTraining: true, requiresKey: false, discover, stream };
+  const provider = new FreeLanguageModelProvider({ adapters: [adapter], get: () => adapter } as any, { get: async () => undefined } as any, () => 1000, () => true, () => [], () => true, () => true);
+  await provider.refresh();
+  discover.mockClear();
+  const run = () => provider.provideLanguageModelChatResponse({ id: other.id } as any, [], { toolMode: 1 } as any, { report: vi.fn() }, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as any);
+  stream.mockImplementationOnce(async () => { throw new ProviderError('provider', 'down'); });
+  await run().catch(() => {});
+  stream.mockClear();
+  stream.mockImplementationOnce(async () => { throw new ProviderError('provider', 'down'); });
+  await expect(run()).rejects.toThrow();
+  expect(stream.mock.calls.map(call => call[0].remoteId)).toEqual(['b']);
+});

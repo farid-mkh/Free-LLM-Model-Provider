@@ -50,9 +50,21 @@ function waitForPause(ms: number, token: vscode.CancellationToken): Promise<bool
   });
 }
 
+const reuseMs = 2 * 60_000;
+interface Suggestion { uri: string; modelId: string; above: string; linePrefix: string; after: string; text: string; at: number }
+
+// The unchanged surroundings of the cursor. A suggestion is only reused while these stay the same.
+function surroundings(document: vscode.TextDocument, position: vscode.Position): { above: string; after: string } {
+  const above: string[] = [], after = [document.lineAt(position.line).text.slice(position.character)];
+  for (let line = Math.max(0, position.line - 80); line < position.line; line++) above.push(document.lineAt(line).text);
+  for (let line = position.line + 1; line <= Math.min(document.lineCount - 1, position.line + 40); line++) after.push(document.lineAt(line).text);
+  return { above: above.join('\n'), after: after.join('\n') };
+}
+
 export class FreeInlineCompletionProvider implements vscode.InlineCompletionItemProvider {
   private activeRequests = 0;
   private nextRequestId = 0;
+  private last: Suggestion | undefined;
   constructor(private readonly models: FreeLanguageModelProvider, private readonly preferences: AutocompletePreferences, private readonly onActivity: (activity: SuggestionActivity, modelName: string, detail?: string) => void = () => {}, private readonly onDiagnostic: (event: SuggestionDiagnostic) => void = () => {}) {}
 
   private finish(activity: 'suggested' | 'empty' | 'failed' | 'idle', model: vscode.LanguageModelChatInformation, requestId: number, startedAt: number, detail?: string) {
@@ -61,14 +73,34 @@ export class FreeInlineCompletionProvider implements vscode.InlineCompletionItem
     if (this.activeRequests === 0) this.onActivity(activity, model.name, detail);
   }
 
+  /** What is left of the last suggestion after the user typed part of it. */
+  private reuse(document: vscode.TextDocument, position: vscode.Position, context: vscode.InlineCompletionContext, modelId: string): vscode.InlineCompletionItem | undefined {
+    const last = this.last;
+    if (!last || last.modelId !== modelId || last.uri !== document.uri.toString() || Date.now() - last.at > reuseMs) return undefined;
+    const linePrefix = document.lineAt(position.line).text.slice(0, position.character);
+    if (!linePrefix.startsWith(last.linePrefix)) return undefined;
+    const typed = linePrefix.slice(last.linePrefix.length);
+    // Asking again at the same spot by hand should produce a new suggestion.
+    if (!typed && context.triggerKind === vscode.InlineCompletionTriggerKind.Invoke) return undefined;
+    if (!last.text.startsWith(typed) || last.text.length === typed.length) return undefined;
+    const now = surroundings(document, position);
+    return now.above === last.above && now.after === last.after ? completionItem(document, position, context, last.text.slice(typed.length)) : undefined;
+  }
+
   async provideInlineCompletionItems(document: vscode.TextDocument, position: vscode.Position, context: vscode.InlineCompletionContext, token: vscode.CancellationToken): Promise<vscode.InlineCompletionItem[]> {
     const config = vscode.workspace.getConfiguration('freeLlm');
     if (!this.preferences.enabled() || token.isCancellationRequested) return [];
     const id = this.preferences.model();
     const model = this.models.getModelInformation(id);
     if (!model || !['file', 'untitled'].includes(document.uri.scheme) || document.isClosed) return [];
+    const reused = this.reuse(document, position, context, model.id);
+    if (reused) {
+      this.onDiagnostic({ requestId: ++this.nextRequestId, modelId: model.id, modelName: model.name, result: 'suggested', durationMs: 0, detail: 'reused, no request sent' });
+      if (this.activeRequests === 0) this.onActivity('suggested', model.name);
+      return [reused];
+    }
     if (context.triggerKind === vscode.InlineCompletionTriggerKind.Automatic) {
-      const extraDelay = config.get<number>('autocompleteDebounceMs', 0);
+      const extraDelay = config.get<number>('autocompleteDebounceMs', 300);
       if (extraDelay > 0 && !await waitForPause(extraDelay, token)) return [];
     }
     const version = document.version;
@@ -87,6 +119,7 @@ export class FreeInlineCompletionProvider implements vscode.InlineCompletionItem
       const text = cleanCompletion(output, linePrefix);
       const item = completionItem(document, position, context, text);
       const items = item ? [item] : [];
+      if (item) this.last = { uri: document.uri.toString(), modelId: model.id, ...surroundings(document, position), linePrefix, text, at: Date.now() };
       const detail = item ? undefined : text && context.selectedCompletionInfo ? 'The completion menu selection did not match this suggestion. Dismiss the menu and try again.' : 'The model returned no usable completion.';
       this.finish(item ? 'suggested' : 'empty', model, requestId, startedAt, detail);
       return items;
