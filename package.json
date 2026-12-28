@@ -57,7 +57,8 @@
     "commands": [
       {
         "command": "freeLlm.openProviders",
-        "title": "Free LLM: Open Providers"
+        "title": "Free LLM: Open Providers",
+        "icon": "$(settings-gear)"
       },
       {
         "command": "freeLlm.configureProvider",
@@ -94,6 +95,24 @@
       {
         "command": "freeLlm.showProviderStatus",
         "title": "Free LLM: Show Provider Status"
+      },
+      {
+        "command": "freeLlm.generateCommitMessage",
+        "title": "Free LLM: Generate Commit Message",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "freeLlm.reviewChanges",
+        "title": "Free LLM: Review My Changes",
+        "icon": "$(search)"
+      },
+      {
+        "command": "freeLlm.explainSelection",
+        "title": "Free LLM: Explain Selection or Error"
+      },
+      {
+        "command": "freeLlm.fixSelection",
+        "title": "Free LLM: Fix Selection or Error"
       }
     ],
     "configuration": {
@@ -122,9 +141,51 @@
         "freeLlm.showInCopilot": {
           "type": "boolean",
           "default": true,
-          "description": "Show this extension\u2019s verified free models in VS Code Copilot Chat and Agent model pickers. Inline autocomplete remains available when off."
+          "description": "Show this extension’s verified free models in VS Code Copilot Chat and Agent model pickers. Inline autocomplete remains available when off."
         }
       }
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "freeLlm.status",
+          "name": "Free LLM Status",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "menus": {
+      "scm/title": [
+        {
+          "command": "freeLlm.generateCommitMessage",
+          "when": "scmProvider == git",
+          "group": "navigation"
+        },
+        {
+          "command": "freeLlm.reviewChanges",
+          "when": "scmProvider == git",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "freeLlm.explainSelection",
+          "when": "editorTextFocus",
+          "group": "1_freeLlm@1"
+        },
+        {
+          "command": "freeLlm.fixSelection",
+          "when": "editorTextFocus && !editorReadonly",
+          "group": "1_freeLlm@2"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "freeLlm.openProviders",
+          "when": "view == freeLlm.status",
+          "group": "navigation"
+        }
+      ]
     }
   }
 }

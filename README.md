@@ -25,6 +25,21 @@ Inline suggestions appear after a typing pause in saved or untitled code files; 
 
 Drag models in **Model priority** to set the first autocomplete model and the fallback order. When a request fails (rate limit, server error, timeout, or removed model), the extension tries another compatible free model. A rejected API key on the selected model is reported instead, and fallback stops after two timeouts. A rate-limited model is skipped until the provider's retry time, or for one minute. Model lists are reused for up to five minutes. Chat fallback is on by default and can be turned off in the panel; autocomplete always falls back. Fallback only happens before any response or tool call is emitted. It can send a request to any connected provider, including Gemini. When the selected model is local Ollama, fallback stays with local Ollama models.
 
+## Tools
+
+These run only when you start them. Each uses the first available model in your priority order, with the same fallback rules as Chat, and shows which model answered.
+
+| Tool | Where to find it | What it sends |
+| --- | --- | --- |
+| **Generate Commit Message** | Source Control title bar | Your staged diff. It fills the message box and never commits |
+| **Review My Changes** | Source Control title bar | Staged and unstaged diffs. Untracked files are not included |
+| **Explain Selection or Error** | Editor right-click menu | The selection, or the line with an error, plus its diagnostics |
+| **Fix Selection or Error** | Editor right-click menu | The same, plus nearby lines. VS Code previews the change for you to apply or discard |
+
+**Free LLM Status** in the Explorer lists each provider and counts down rate-limit cooldowns.
+
+Diffs skip lock files and files that commonly hold secrets, such as `.env` and key files. This check uses file names only, so secrets written inside other files are still sent. Large inputs are trimmed to fit the model.
+
 ## Which providers work?
 
 | Provider | Eligible models | What you need |
@@ -44,7 +59,7 @@ For OpenRouter and LLM7.io, missing pricing means **unknown**, and unknown or pa
 
 ## Privacy and limits
 
-API keys are stored in VS Code **SecretStorage**, not in settings files. Remote providers receive the Chat prompts or nearby code used for autocomplete, plus tool data when applicable. Autocomplete may send up to about 6,000 characters before and 2,000 after the cursor. Ollama requests go to `127.0.0.1:11434`; local inference uses your machine's resources. Review a remote provider's privacy terms before sending sensitive code.
+API keys are stored in VS Code **SecretStorage**, not in settings files. Remote providers receive the Chat prompts or nearby code used for autocomplete, plus tool data when applicable. The tools above also send selections, diagnostics, or diffs. Autocomplete may send up to about 6,000 characters before and 2,000 after the cursor. Ollama requests go to `127.0.0.1:11434`; local inference uses your machine's resources. Review a remote provider's privacy terms before sending sensitive code.
 
 The diagnostic log records model IDs, outcomes, durations, and safe error messages. It does not record API keys, prompts, or code. Only text input and output are supported; attaching an image returns an error. Token counts are estimates, and provider availability, prices, and quotas can change.
 

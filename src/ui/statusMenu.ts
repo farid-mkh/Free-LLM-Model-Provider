@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import type { AutocompletePreferences } from '../services/autocompletePreferences';
 import type { FreeLanguageModelProvider } from '../copilot/languageModelProvider';
 
-type Action = 'autocomplete' | 'chat' | 'panel' | 'diagnostics' | 'probe';
+type Action = 'autocomplete' | 'chat' | 'panel' | 'diagnostics' | 'probe' | 'commit' | 'review' | 'status';
 type ActionItem = vscode.QuickPickItem & { action: Action };
 
 export class StatusMenu implements vscode.Disposable {
@@ -31,7 +31,10 @@ export class StatusMenu implements vscode.Disposable {
         { action: 'chat', label: `${chat ? '$(check)' : '$(circle-slash)'} Free LLM models in Copilot Chat and Agent`, description: chat ? 'On' : 'Off' },
         { action: 'panel', label: '$(settings-gear) Open full provider panel', description: 'Models, keys, and priority' },
         { action: 'diagnostics', label: '$(list-unordered) Show diagnostics', description: 'Request results and failures' },
-        { action: 'probe', label: '$(play) Diagnose autocomplete', description: 'Check the selected model in the editor' }
+        { action: 'probe', label: '$(play) Diagnose autocomplete', description: 'Check the selected model in the editor' },
+        { action: 'commit', label: '$(git-commit) Generate commit message', description: 'Sends your staged diff to a model' },
+        { action: 'review', label: '$(search) Review my changes', description: 'Sends your uncommitted diff to a model' },
+        { action: 'status', label: '$(pulse) Show provider status', description: 'Providers and cooldowns' }
       ];
     };
     picker.items = items();
@@ -52,7 +55,7 @@ export class StatusMenu implements vscode.Disposable {
             picker.hide();
             if (action === 'panel') this.openPanel();
             else if (action === 'diagnostics') this.showDiagnostics();
-            else await vscode.commands.executeCommand('freeLlm.diagnoseAutocomplete');
+            else await vscode.commands.executeCommand({ probe: 'freeLlm.diagnoseAutocomplete', commit: 'freeLlm.generateCommitMessage', review: 'freeLlm.reviewChanges', status: 'freeLlm.showProviderStatus' }[action]);
             return;
           }
           await this.updatePanel();

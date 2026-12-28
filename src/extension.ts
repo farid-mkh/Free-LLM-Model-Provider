@@ -9,6 +9,8 @@ import { FreeInlineCompletionProvider, type SuggestionActivity, type SuggestionD
 import { AutocompletePreferences } from './services/autocompletePreferences';
 import { TimeoutPreferences } from './services/timeoutPreferences';
 import { StatusMenu } from './ui/statusMenu';
+import { registerAssistant } from './tools/assistant';
+import { registerStatusView } from './ui/statusView';
 
 export async function activate(context: vscode.ExtensionContext) {
   const registry = new ProviderRegistry(() => context.globalState.get<boolean>('gemini.freeTierConfirmed') === true, id => context.globalState.get<boolean>(`provider.${id}.enabled`) === true), credentials = new CredentialManager(context.secrets);
@@ -105,7 +107,6 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('freeLlm.openProviders', () => panel.show()),
     vscode.commands.registerCommand('freeLlm.configureProvider', () => panel.show()),
     vscode.commands.registerCommand('freeLlm.manageApiKeys', () => panel.show()),
-    vscode.commands.registerCommand('freeLlm.showProviderStatus', () => panel.show()),
     vscode.commands.registerCommand('freeLlm.refreshModels', async () => {
       const status = await provider.refresh();
       const failures = Object.entries(status).filter(([, value]) => value !== 'Off' && !/(verified free models|free-tier models)/.test(value) && !value.includes('local models ready')).map(([id, value]) => `${id}: ${value}`);
@@ -120,6 +121,8 @@ export async function activate(context: vscode.ExtensionContext) {
       finally { clearTimeout(timer); }
     })
   );
+  registerAssistant(context, provider, () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []));
+  registerStatusView(context, registry, provider);
   void provider.refresh().then(status => {
     if (provider.list().length === 0) {
       const details = Object.entries(status).filter(([, value]) => value !== 'Off' && !/(verified free models|free-tier models)/.test(value)).map(([id, value]) => `${id}: ${value}`).join('; ');

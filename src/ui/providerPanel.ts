@@ -32,7 +32,7 @@ export class ProviderPanel implements vscode.Disposable {
 
   private async handle(message: PanelMessage) {
     if (!message || typeof message !== 'object') return;
-    if (message.type === 'ready') { await this.refresh(); return; }
+    if (message.type === 'ready') { await this.refresh(true); return; }
     if (message.type === 'refresh') { await this.refresh(); return; }
     if (message.type === 'diagnostics') { await vscode.commands.executeCommand('freeLlm.showDiagnostics'); return; }
     if (message.type === 'openKeyPage') {
@@ -57,7 +57,7 @@ export class ProviderPanel implements vscode.Disposable {
     if (message.type === 'enable') {
       if (typeof message.enabled !== 'boolean' || !this.registry.adapters.some(adapter => adapter.id === message.provider && adapter.optIn)) return;
       await this.state?.update(`provider.${message.provider}.enabled`, message.enabled);
-      await this.refresh();
+      await this.refresh(true);
       return;
     }
     if (message.type === 'fallback') {
@@ -168,9 +168,9 @@ export class ProviderPanel implements vscode.Disposable {
       }
   }
 
-  private async refresh() {
+  private async refresh(keepCooldowns = false) {
     await this.panel?.webview.postMessage({ type: 'loading' });
-    this.lastStatus = await this.models.refresh();
+    this.lastStatus = await this.models.refresh(keepCooldowns);
     await this.publish();
   }
 

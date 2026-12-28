@@ -47,6 +47,9 @@ export function orderFallbackModels(models: Model[], priority: readonly string[]
   return models.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => item.model);
 }
 
+/** Set for this extension's own commands, which also work when models are hidden from Chat. */
+export interface ToolRequest { onModel(name: string, providerLabel: string): void }
+
 const discoveryTtlMs = 5 * 60_000;
 const defaultCooldownMs = 60_000;
 const maxCooldownMs = 60 * 60_000;
@@ -65,11 +68,20 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   private readonly discovery = new Map<string, { at: number; key: string | undefined; models: Model[] }>();
   private readonly cooling = new Map<string, number>();
   readonly onDidChangeLanguageModelChatInformation = this.change.event;
+  private readonly statusChange = new vscode.EventEmitter<void>();
+  readonly onDidChangeStatus = this.statusChange.event;
+  private lastStatuses: Record<string, string> = {};
+  statuses(): Readonly<Record<string, string>> { return this.lastStatuses; }
+  cooldowns(): { model: Model; until: number }[] {
+    return this.list().flatMap(model => { const until = this.cooling.get(model.id) ?? 0; return until > Date.now() ? [{ model, until }] : []; });
+  }
+  providerLabel(id: Model['provider']): string { return this.registry.get(id).label; }
   constructor(private readonly registry: ProviderRegistry, private readonly credentials: CredentialManager, private readonly timeoutMs: () => number, private readonly fallbackEnabled: () => boolean = () => true, private readonly modelPriority: () => string[] = () => [], private readonly showInCopilot: () => boolean = () => true) {}
-  async refresh(): Promise<Record<string, string>> {
+  async refresh(keepCooldowns = false): Promise<Record<string, string>> {
     const discovered = new Map<string, Model>();
     const statuses: Record<string, string> = {};
-    this.cooling.clear();
+    const found = new Map<string, Model[]>();
+    if (!keepCooldowns) this.cooling.clear();
     await Promise.all(this.registry.adapters.map(async adapter => {
       const timed = timedSignal(new vscode.CancellationTokenSource().token, this.timeoutMs());
       try {
@@ -78,14 +90,16 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         this.discovery.delete(adapter.id);
         if (adapter.optIn && !adapter.enabled?.()) { statuses[adapter.id] = 'Off'; return; }
         const models = await this.discover(adapter, key, timed.signal);
-        for (const model of models) discovered.set(model.id, model);
+        found.set(adapter.id, models);
         statuses[adapter.id] = adapter.id === 'ollama'
           ? (models.length ? `${models.length} installed local models ready` : 'No local chat models installed. Pull a model with Ollama, then refresh.')
           : (models.length ? (adapter.id === 'gemini' ? `${models.length} free-tier models (confirmed by you)` : `${models.length} verified free models`) : 'No eligible free models in live catalog');
       } catch (error) { statuses[adapter.id] = error instanceof ProviderError ? `${error.kind}: ${error.message}` : 'Catalog unavailable'; }
       finally { timed.dispose(); }
     }));
-    this.models = discovered; this.change.fire(); return statuses;
+    // Keep registry order, so the default model does not depend on which provider answered first.
+    for (const adapter of this.registry.adapters) for (const model of found.get(adapter.id) ?? []) discovered.set(model.id, model);
+    this.models = discovered; this.lastStatuses = statuses; this.change.fire(); this.statusChange.fire(); return statuses;
   }
   private async discover(adapter: ProviderAdapter, key: string | undefined, signal: AbortSignal): Promise<Model[]> {
     const cached = this.discovery.get(adapter.id);
@@ -107,8 +121,8 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   private toInformation(m: Model): vscode.LanguageModelChatInformation {
     return { id: m.id, name: m.name, family: m.remoteId, version: '1', maxInputTokens: m.maxInputTokens, maxOutputTokens: m.maxOutputTokens, capabilities: { toolCalling: m.tools }, detail: m.detail, tooltip: `${m.detail}. Requests are sent to ${this.registry.get(m.provider).label}.` };
   }
-  async provideLanguageModelChatResponse(info: vscode.LanguageModelChatInformation, messages: readonly vscode.LanguageModelChatRequestMessage[], options: vscode.ProvideLanguageModelChatResponseOptions, progress: vscode.Progress<vscode.LanguageModelResponsePart>, token: vscode.CancellationToken): Promise<void> {
-    if (!this.showInCopilot() && options.modelOptions?.freeLlmAutocomplete !== true) throw new ProviderError('provider', 'Models are disabled in Copilot Chat. Enable them in Free LLM Providers.');
+  async provideLanguageModelChatResponse(info: vscode.LanguageModelChatInformation, messages: readonly vscode.LanguageModelChatRequestMessage[], options: vscode.ProvideLanguageModelChatResponseOptions, progress: vscode.Progress<vscode.LanguageModelResponsePart>, token: vscode.CancellationToken, tool?: ToolRequest): Promise<void> {
+    if (!tool && !this.showInCopilot() && options.modelOptions?.freeLlmAutocomplete !== true) throw new ProviderError('provider', 'Models are disabled in Copilot Chat. Enable them in Free LLM Providers.');
     const model = this.models.get(info.id);
     if (!model) throw new ProviderError('provider', 'Model is unavailable. Refresh Models to verify it again.');
     const tools = (options.tools ?? []).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema ?? { type: 'object', properties: {} } } }));
@@ -161,11 +175,11 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
           vscode.window.showInformationMessage(`Free LLM: ${rateLimit ? 'rate limit reached' : 'request failed'}; using ${verified.name} (${adapter.label}) for this request.`);
         };
         await adapter.stream(verified, input, tools, choice, key, timed.signal, part => {
-          if (part.text || part.call) announce();
+          if (part.text || part.call) { announce(); if (!emitted) tool?.onModel(verified.name, adapter.label); }
           if (part.text) { emitted = true; progress.report(new vscode.LanguageModelTextPart(part.text)); }
           if (part.call) { emitted = true; progress.report(new vscode.LanguageModelToolCallPart(part.call.id, part.call.name, part.call.input)); }
         }, maxOutputTokens);
-        this.cooling.delete(candidate.id);
+        if (this.cooling.delete(candidate.id)) this.statusChange.fire();
         return;
       } catch (error) {
         if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');
@@ -176,6 +190,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
           const limited = candidate.provider === 'kilo' ? [candidate, ...this.list().filter(other => other.provider === 'kilo')] : [candidate];
           const until = Date.now() + cooldownMs(failure.retryAfter);
           for (const item of limited) this.cooling.set(item.id, until);
+          this.statusChange.fire();
         } else this.discovery.delete(candidate.provider);
         // A rejected key on the selected model needs the user's attention.
         if (emitted || !allowFallback || failure.kind === 'cancelled' || (selected && failure.kind === 'auth')) throw failure;
@@ -192,5 +207,5 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   async provideTokenCount(_model: vscode.LanguageModelChatInformation, text: string | vscode.LanguageModelChatRequestMessage): Promise<number> {
     return approximateTokens(typeof text === 'string' ? text : text.content.map(p => p instanceof vscode.LanguageModelTextPart ? p.value : p instanceof vscode.LanguageModelDataPart ? (p.mimeType.startsWith('image/') ? '' : textOf(p)) : JSON.stringify(p)).join(''));
   }
-  dispose() { this.change.dispose(); }
+  dispose() { this.change.dispose(); this.statusChange.dispose(); }
 }
