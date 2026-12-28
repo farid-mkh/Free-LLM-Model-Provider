@@ -47,8 +47,8 @@ export function orderFallbackModels(models: Model[], priority: readonly string[]
   return models.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => item.model);
 }
 
-/** Set for this extension's own commands, which also work when models are hidden from Chat. */
-export interface ToolRequest { onModel(name: string, providerLabel: string): void }
+/** Set for this extension's own requests, which also work when models are hidden from Chat. */
+export interface ToolRequest { onModel?(name: string, providerLabel: string): void; onTruncated?(): void }
 
 const discoveryTtlMs = 5 * 60_000;
 // How long to skip a model that no provider will serve with data collection denied.
@@ -183,7 +183,8 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
           vscode.window.showInformationMessage(`Free LLM: ${rateLimit ? 'rate limit reached' : 'request failed'}; using ${verified.name} (${adapter.label}) for this request.`);
         };
         await adapter.stream(verified, input, tools, choice, key, timed.signal, part => {
-          if (part.text || part.call) { announce(); if (!emitted) tool?.onModel(verified.name, adapter.label); }
+          if (part.truncated) tool?.onTruncated?.();
+          if (part.text || part.call) { announce(); if (!emitted) tool?.onModel?.(verified.name, adapter.label); }
           if (part.text) { emitted = true; progress.report(new vscode.LanguageModelTextPart(part.text)); }
           if (part.call) { emitted = true; progress.report(new vscode.LanguageModelToolCallPart(part.call.id, part.call.name, part.call.input)); }
         }, maxOutputTokens);

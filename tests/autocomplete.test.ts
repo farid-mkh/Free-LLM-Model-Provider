@@ -91,3 +91,25 @@ it('reuses the rest of a suggestion while the user types it', async () => {
   await run(vscode.InlineCompletionTriggerKind.Invoke);
   expect(respond).toHaveBeenCalledTimes(3);
 });
+
+it('keeps showing a block while the user types into its next line', async () => {
+  vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({ get: () => 0 } as any);
+  let lines = ['function f() {'];
+  const respond = vi.fn(async (_info: unknown, _messages: unknown, _options: unknown, progress: any) => progress.report(new vscode.LanguageModelTextPart('\n  const a = 1;\n  return a;')));
+  const model = { getModelInformation: () => ({ id: 'local', name: 'Local' }), provideLanguageModelChatResponse: respond } as any;
+  const document = { uri: { scheme: 'file' }, isClosed: false, version: 1, languageId: 'typescript', get lineCount() { return lines.length; }, lineAt: (i: number) => ({ text: lines[i] }) } as any;
+  const inline = new FreeInlineCompletionProvider(model, { enabled: () => true, model: () => 'local' } as any);
+  const run = async () => (await inline.provideInlineCompletionItems(document, { line: lines.length - 1, character: lines.at(-1)!.length } as any, { triggerKind: vscode.InlineCompletionTriggerKind.Automatic } as any, { isCancellationRequested: false } as any))[0]?.insertText;
+  await run();
+  lines = ['function f() {', '  const'];
+  expect(await run()).toBe(' a = 1;\n  return a;');
+  expect(respond).toHaveBeenCalledTimes(1);
+});
+
+it('sizes the context to a small model and keeps the top of the file', () => {
+  const lines = Array.from({ length: 400 }, (_, i) => i ? `const value${i} = '${'x'.repeat(60)}';` : "import a from 'a';");
+  const document = { lineCount: lines.length, languageId: 'typescript', lineAt: (i: number) => ({ text: lines[i] }) } as any;
+  const { prompt } = completionPrompt(document, { line: 300, character: 0 } as any, (3072 - 500) * 3);
+  expect(prompt).toContain("import a from 'a';");
+  expect(prompt.length).toBeLessThan(3072 * 3);
+});

@@ -1,7 +1,7 @@
 import type { ProviderAdapter } from './baseProvider';
 import type { Model } from '../types';
 import { ProviderError } from '../types';
-import { fetchJson, freePrice, streamChat } from './openAICompatible';
+import { fetchJson, freePrice, streamShort } from './openAICompatible';
 
 const base = 'https://ai-gateway.kilo.ai/api/v1';
 
@@ -25,8 +25,6 @@ export class KiloAdapter implements ProviderAdapter {
 
   stream: ProviderAdapter['stream'] = (model, messages, tools, choice, _key, signal, emit, maxOutputTokens) => {
     if (!this.enabled()) throw new ProviderError('provider', 'Kilo Gateway is turned off.');
-    // Reasoning can use up a small output budget before any answer text appears.
-    const limit = maxOutputTokens === undefined ? undefined : Math.max(maxOutputTokens, 1024);
-    return streamChat(`${base}/chat/completions`, model, messages, tools, choice, undefined, signal, emit, limit);
+    return streamShort(undefined, `${base}/chat/completions`, model, messages, tools, choice, undefined, signal, emit, maxOutputTokens);
   };
 }

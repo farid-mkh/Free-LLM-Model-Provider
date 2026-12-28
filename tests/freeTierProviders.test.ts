@@ -89,3 +89,15 @@ it('leaves out Ollama models that run in the cloud', async () => {
   }));
   expect((await new OllamaAdapter().discover(undefined, signal())).map(m => m.remoteId)).toEqual(['local']);
 });
+
+it('turns reasoning off for short requests and retries if the model requires it', async () => {
+  const bodies: any[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)); bodies.push(body);
+    return body.reasoning ? new Response('', { status: 400 }) : sse({ choices: [{ delta: { content: 'ok' } }] });
+  }));
+  const kilo = new KiloAdapter(() => true);
+  await kilo.stream({ remoteId: 'a:free' } as Model, [], [], undefined, undefined, signal(), () => {}, 512);
+  await kilo.stream({ remoteId: 'a:free' } as Model, [], [], undefined, undefined, signal(), () => {});
+  expect(bodies.map(body => [body.reasoning, body.max_tokens])).toEqual([[{ enabled: false }, 1024], [undefined, 1024], [undefined, undefined]]);
+});

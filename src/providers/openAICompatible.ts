@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ProviderError, type ChatMessage, type Model } from '../types';
-export type StreamPart = { text?: string; call?: { id: string; name: string; input: object; extra?: unknown } };
+export type StreamPart = { truncated?: boolean; text?: string; call?: { id: string; name: string; input: object; extra?: unknown } };
 export function freePrice(record: unknown): boolean {
   const p = record as Record<string, unknown> | null;
   if (!p || typeof p !== 'object') return false;
@@ -27,7 +27,7 @@ function transportError(error: unknown): ProviderError {
   return new ProviderError('provider', 'Provider connection failed.');
 }
 export class ChatSseParser {
-  private buffer = ''; private calls = new Map<number, { id: string; name: string; arguments: string; extra?: unknown }>(); private ended = false;
+  private buffer = ''; private calls = new Map<number, { id: string; name: string; arguments: string; extra?: unknown }>(); private ended = false; private truncated = false;
   constructor(private readonly emit: (part: StreamPart) => void) {}
   push(chunk: string) {
     this.buffer = (this.buffer + chunk).replace(/\r\n/g, '\n');
@@ -40,6 +40,7 @@ export class ChatSseParser {
       let payload: any;
       try { payload = JSON.parse(data); } catch { throw new ProviderError('protocol', 'Malformed streaming response.'); }
       if (payload.error) throw new ProviderError('provider', 'Provider reported a streaming error.');
+      if (payload.choices?.[0]?.finish_reason === 'length') this.truncated = true;
       const delta = payload.choices?.[0]?.delta;
       if (typeof delta?.content === 'string' && delta.content) this.emit({ text: delta.content });
       for (const call of delta?.tool_calls ?? []) {
@@ -55,6 +56,7 @@ export class ChatSseParser {
   }
   finish() {
     if (!this.ended) throw new ProviderError('protocol', 'Streaming response ended without completion marker.');
+    if (this.truncated) this.emit({ truncated: true });
     for (const call of this.calls.values()) {
       if (!call.id && call.name) call.id = `call_${randomUUID()}`;
       if (!call.id || !call.name) throw new ProviderError('protocol', 'Incomplete tool call.');
@@ -75,4 +77,17 @@ export async function streamChat(url: string, model: Model, messages: ChatMessag
   try { while (true) { const { done, value } = await reader.read(); if (done) break; parser.push(decoder.decode(value, { stream: true })); } parser.push(decoder.decode()); parser.finish(); }
   catch (e) { if (signal.aborted) throw new ProviderError('cancelled', 'Request cancelled or timed out.'); throw e; }
   finally { reader.releaseLock(); }
+}
+
+/** For short requests such as autocomplete, where reasoning would spend the whole output budget before any text. */
+export async function streamShort(extraBody: object | undefined, ...args: Parameters<typeof streamChat>): Promise<void> {
+  const [url, model, messages, tools, choice, key, signal, emit, maxOutputTokens] = args;
+  const send = (extra: object | undefined) => streamChat(url, model, messages, tools, choice, key, signal, emit, maxOutputTokens === undefined ? undefined : Math.max(maxOutputTokens, 1024), extra);
+  if (maxOutputTokens === undefined) return send(extraBody);
+  try { await send({ ...extraBody, reasoning: { enabled: false } }); }
+  catch (error) {
+    // Some models reject the option because they always reason. Nothing has been emitted at that point.
+    if (!(error instanceof ProviderError) || !error.message.includes('HTTP 400')) throw error;
+    await send(extraBody);
+  }
 }

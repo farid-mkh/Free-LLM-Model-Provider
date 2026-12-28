@@ -1,6 +1,6 @@
 import type { ProviderAdapter } from './baseProvider';
 import type { Model } from '../types';
-import { fetchJson, freePrice, streamChat } from './openAICompatible';
+import { fetchJson, freePrice, streamShort } from './openAICompatible';
 import { ProviderError } from '../types';
 export class OpenRouterAdapter implements ProviderAdapter {
   readonly id = 'openrouter'; readonly label = 'OpenRouter'; readonly requiresKey = true; readonly noTraining = true;
@@ -18,5 +18,5 @@ export class OpenRouterAdapter implements ProviderAdapter {
     return result.data.filter((m: any) => typeof m.id === 'string' && m.id.endsWith(':free') && freePrice(m.pricing) && m.architecture?.output_modalities?.includes('text'))
       .map((m: any): Model => ({ id: `openrouter:${m.id}`, provider: 'openrouter', remoteId: m.id, name: m.name || m.id, maxInputTokens: Math.max(1, Number(m.context_length) || 8192), maxOutputTokens: Math.max(1, Number(m.top_provider?.max_completion_tokens) || 4096), tools: Array.isArray(m.supported_parameters) && m.supported_parameters.includes('tools'), detail: 'OpenRouter free variant · rate limited' }));
   }
-  stream: ProviderAdapter['stream'] = (model, messages, tools, choice, key, signal, emit, maxOutputTokens) => streamChat('https://openrouter.ai/api/v1/chat/completions', model, messages, tools, choice, key, signal, emit, maxOutputTokens, this.denyDataCollection() ? { provider: { data_collection: 'deny' } } : undefined);
+  stream: ProviderAdapter['stream'] = (model, messages, tools, choice, key, signal, emit, maxOutputTokens) => streamShort(this.denyDataCollection() ? { provider: { data_collection: 'deny' } } : undefined, 'https://openrouter.ai/api/v1/chat/completions', model, messages, tools, choice, key, signal, emit, maxOutputTokens);
 }
