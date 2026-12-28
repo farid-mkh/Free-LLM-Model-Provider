@@ -14,6 +14,9 @@ export class AutocompletePreferences {
   model(): string {
     return this.state.get<string>('autocomplete.model') ?? vscode.workspace.getConfiguration('freeLlm').get<string>('autocompleteModel', '');
   }
+  /** Model for the commit, review, explain and fix tools. Empty means follow Model priority. */
+  toolModel(): string { return this.state.get<string>('tools.model') ?? ''; }
+  async setToolModel(value: string): Promise<void> { await this.state.update('tools.model', value); }
   async setEnabled(value: boolean): Promise<void> { await this.state.update('autocomplete.enabled', value); this.listeners.forEach(listener => listener()); }
   async setModel(value: string): Promise<void> { await this.state.update('autocomplete.model', value); this.listeners.forEach(listener => listener()); }
 }

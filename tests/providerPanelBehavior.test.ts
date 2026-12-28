@@ -4,7 +4,7 @@ const values: Record<string, unknown> = { modelPriority: [], autocompleteModel: 
 const config = { get: (name: string, fallback: unknown) => values[name] ?? fallback, update: vi.fn(async (name: string, value: unknown) => { values[name] = value; }) };
 const postMessage = vi.fn(async (_message: any) => true);
 const openExternal = vi.hoisted(() => vi.fn(async (_uri: unknown) => true));
-const preferences = { enabled: () => Boolean(values.autocompleteEnabled), model: () => String(values.autocompleteModel ?? ''), setEnabled: vi.fn(async (value: boolean) => { values.autocompleteEnabled = value; }), setModel: vi.fn(async (value: string) => { values.autocompleteModel = value; }) };
+const preferences = { enabled: () => Boolean(values.autocompleteEnabled), model: () => String(values.autocompleteModel ?? ''), setEnabled: vi.fn(async (value: boolean) => { values.autocompleteEnabled = value; }), setModel: vi.fn(async (value: string) => { values.autocompleteModel = value; }), toolModel: () => String(values.toolModel ?? ''), setToolModel: async (value: string) => { values.toolModel = value; } };
 const timeout = { value: () => Number(values.timeoutMs ?? 60_000), set: vi.fn(async (value: number) => { values.timeoutMs = value; }) };
 vi.mock('vscode', () => ({
   ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
@@ -17,13 +17,13 @@ import { ProviderRegistry } from '../src/providers/providerRegistry';
 import type { Model } from '../src/types';
 import { ProviderError } from '../src/types';
 const models = ['a', 'b', 'c'].map(id => ({ id, provider: 'openrouter', remoteId: id, name: id, maxInputTokens: 100, maxOutputTokens: 10, tools: false, detail: '' })) as Model[];
-it('saves a complete reordered list and makes its top model the autocomplete primary', async () => {
+it('saves a complete reordered list without changing the autocomplete model', async () => {
   const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any, preferences as any, timeout as any);
   panel.show();
   receive?.({ type: 'priority', order: ['c', 'a', 'b'] });
   await (panel as any).queue;
   expect(values.modelPriority).toEqual(['c', 'a', 'b']);
-  expect(values.autocompleteModel).toBe('c');
+  expect(values.autocompleteModel).toBe('');
   const state = postMessage.mock.calls.map(call => call[0]).find(message => message.type === 'state');
   expect(state?.autocompleteModels.map((model: { id: string }) => model.id)).toEqual(['c', 'a', 'b']);
 });
@@ -34,7 +34,7 @@ it('accepts a reordered subset when the live catalog changes', async () => {
   receive?.({ type: 'priority', order: ['b', 'a'] });
   await (panel as any).queue;
   expect(values.modelPriority).toEqual(['b', 'a', 'c']);
-  expect(values.autocompleteModel).toBe('b');
+  expect(values.autocompleteModel).toBe('');
 });
 
 it('keeps the autocomplete toggle enabled when its saved model is temporarily unavailable', async () => {
@@ -179,4 +179,16 @@ it('switches only keyless opt-in providers on and off', async () => {
   receive?.({ type: 'enable', provider: 'groq', enabled: true });
   await (panel as any).queue;
   expect([...flags]).toEqual([['provider.kilo.enabled', true]]);
+});
+
+it('saves the autocomplete and tools models without touching the priority order', async () => {
+  values.modelPriority = ['b', 'a', 'c'];
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => models } as any, preferences as any, timeout as any);
+  panel.show();
+  receive?.({ type: 'autocomplete', enabled: true, modelId: 'c' });
+  receive?.({ type: 'toolModel', modelId: 'a' });
+  receive?.({ type: 'toolModel', modelId: 'not-listed' });
+  await (panel as any).queue;
+  expect(values.modelPriority).toEqual(['b', 'a', 'c']);
+  expect([values.autocompleteModel, values.toolModel]).toEqual(['c', 'a']);
 });

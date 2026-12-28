@@ -13,7 +13,7 @@ Requires **VS Code 1.150 or newer**. Access to Chat and Agent models can depend 
 
 1. Install **Free LLM Model Provider** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=farid-mkhtri.free-llm-model-provider).
 2. Click **Free LLM** in the status bar and open the provider panel. Connect **OpenRouter**, **Z.AI**, or **Google Gemini** with an API key, try **LLM7.io** where anonymous access is available, or choose **Ollama (local)** after starting Ollama and pulling a model. The panel links to each provider's key page and lists eligible models after you connect.
-3. Select **Refresh models**. In VS Code Chat, open the model picker and choose a Free LLM model. For code suggestions, choose a **First model** in the panel and enable **ghost-text suggestions**.
+3. Select **Refresh models**. In VS Code Chat, open the model picker and choose a Free LLM model. For code suggestions, choose an **Autocomplete model** in the panel and enable **ghost-text suggestions**.
 
 Use **Free LLM: Test Model** to check a model with a short request. For Ollama, run `ollama serve` and `ollama pull <model-name>` on the machine running the extension before refreshing.
 
@@ -23,11 +23,11 @@ Models with verified tool support can be used in Agent mode. The extension adver
 
 If you type the start of a suggestion, the rest is shown again without a new request. Inline suggestions appear after a typing pause in saved or untitled code files; press **Tab** to accept one. The status bar shows **waiting**, **generating**, **suggested**, **no suggestion**, or **failed** for this extension's requests. Click it for quick on/off controls and diagnostics. VS Code may also show suggestions from other installed extensions.
 
-Drag models in **Model priority** to set the first autocomplete model and the fallback order. When a request fails (rate limit, server error, timeout, or removed model), the extension tries another compatible free model. A rejected API key on the selected model is reported instead, and fallback stops after two timeouts. A rate-limited model is skipped until the provider's retry time, or for one minute. Model lists are reused for up to five minutes. Chat fallback is on by default and can be turned off in the panel; autocomplete always falls back. Fallback only happens before any response or tool call is emitted. It can send a request to any connected provider, including Gemini. When the selected model is local Ollama, fallback stays with local Ollama models.
+Choose the **Autocomplete model** in the panel. Drag models in **Model priority** to set the fallback order; changing one does not change the other. When a request fails (rate limit, server error, timeout, or removed model), the extension tries another compatible free model. A rejected API key on the selected model is reported instead, and fallback stops after two timeouts. A rate-limited model is skipped until the provider's retry time, or for one minute. Model lists are reused for up to five minutes. Chat fallback is on by default and can be turned off in the panel; autocomplete always falls back. Fallback only happens before any response or tool call is emitted. It can send a request to any connected provider, including Gemini. When the selected model is local Ollama, fallback stays with local Ollama models.
 
 ## Tools
 
-These run only when you start them. Each uses the first available model in your priority order, with the same fallback rules as Chat, and shows which model answered.
+These run only when you start them. Choose their model under **Model for commit, review, explain and fix** in the panel, for example a stronger one than you use for autocomplete. Left on **Use Model priority**, they use the first available model in that order. If a chosen remote model is unavailable, they follow the priority order; if a chosen local model is unavailable, they do not run. They use the same fallback rules as Chat, and shows which model answered.
 
 | Tool | Where to find it | What it sends |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ The diagnostic log records model IDs, outcomes, durations, and safe error messag
 
 - In the provider panel, select **Refresh models** and check the provider's status. A saved key is shown as `********`; a new key is saved only when eligible models are found.
 - For Chat, run **Chat: Manage Language Models** and check whether this extension's models are enabled. Your organization may restrict third-party models.
-- For autocomplete, check **Enable ghost-text suggestions**, the **First model**, and VS Code's `editor.inlineSuggest.enabled` setting. Run **Free LLM: Diagnose Autocomplete** or **Free LLM: Trigger Inline Suggestion** from the Command Palette.
+- For autocomplete, check **Enable ghost-text suggestions**, the **Autocomplete model**, and VS Code's `editor.inlineSuggest.enabled` setting. Run **Free LLM: Diagnose Autocomplete** or **Free LLM: Trigger Inline Suggestion** from the Command Palette.
 - Open **Free LLM: Show Diagnostics** for request failures. The provider panel also includes a request timeout control under **Advanced**.
 
 ## Development

@@ -178,3 +178,17 @@ it('does not retry an OpenRouter model that has no provider under the deny optio
   await expect(run()).rejects.toThrow();
   expect(stream.mock.calls.map(call => call[0].remoteId)).toEqual(['b']);
 });
+
+it.each([
+  ['the chosen tools model ahead of the priority list', [local.id, remote.id], ['local']],
+  ['the priority list when a remote tools model is unavailable', ['zai:gone', remote.id], ['remote']],
+  ['nothing remote when a local tools model is unavailable', ['ollama:gone', remote.id], []]
+])('uses %s', async (_name, order, expected) => {
+  const s = commandsFor('message', order);
+  const used: string[] = [];
+  s.adapters.openrouter.stream.mockImplementation(async (...args: any[]) => { used.push('remote'); args[6]({ text: 'x' }); });
+  s.adapters.ollama.stream.mockImplementation(async (...args: any[]) => { used.push('local'); args[6]({ text: 'x' }); });
+  repo.inputBox.value = '';
+  await s.run('generateCommitMessage');
+  expect(used).toEqual(expected);
+});

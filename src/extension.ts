@@ -92,7 +92,7 @@ export async function activate(context: vscode.ExtensionContext) {
       if (!editor || !['file', 'untitled'].includes(editor.document.uri.scheme)) { vscode.window.showWarningMessage('Free LLM: open a code file in the editor first.'); return; }
       if (!autocompletePreferences.enabled()) { vscode.window.showWarningMessage('Free LLM: enable ghost-text suggestions in the provider panel first.'); return; }
       if (!inlineSuggestionsEnabled()) { vscode.window.showWarningMessage('Free LLM: enable editor.inlineSuggest.enabled in VS Code settings.'); return; }
-      if (!provider.getModelInformation(autocompletePreferences.model())) { vscode.window.showWarningMessage('Free LLM: choose an available first autocomplete model in the provider panel, then refresh models.'); return; }
+      if (!provider.getModelInformation(autocompletePreferences.model())) { vscode.window.showWarningMessage('Free LLM: choose an available autocomplete model in the provider panel, then refresh models.'); return; }
       let outcome: SuggestionActivity = 'idle', detail = '';
       const probe = new FreeInlineCompletionProvider(provider, autocompletePreferences, (next, _name, reason) => { outcome = next; detail = reason ?? ''; onActivity(next, _name, reason); }, logSuggestion('diagnostic probe'));
       const source = new vscode.CancellationTokenSource();
@@ -105,7 +105,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('freeLlm.triggerAutocomplete', async () => {
       if (!autocompletePreferences.enabled()) { vscode.window.showWarningMessage('Free LLM: enable ghost-text suggestions in the provider panel first.'); return; }
       if (!inlineSuggestionsEnabled()) { vscode.window.showWarningMessage('Free LLM: enable editor.inlineSuggest.enabled in VS Code settings.'); return; }
-      if (!provider.getModelInformation(autocompletePreferences.model())) { vscode.window.showWarningMessage('Free LLM: choose an available first model in the provider panel.'); return; }
+      if (!provider.getModelInformation(autocompletePreferences.model())) { vscode.window.showWarningMessage('Free LLM: choose an available autocomplete model in the provider panel.'); return; }
       if (!vscode.window.activeTextEditor) { vscode.window.showWarningMessage('Free LLM: focus a code editor first.'); return; }
       await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger');
     }),
@@ -126,7 +126,7 @@ export async function activate(context: vscode.ExtensionContext) {
       finally { clearTimeout(timer); }
     })
   );
-  registerAssistant(context, provider, () => vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', []));
+  registerAssistant(context, provider, () => [autocompletePreferences.toolModel(), ...vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', [])].filter(Boolean));
   registerStatusView(context, registry, provider);
   void provider.refresh().then(status => {
     if (provider.list().length === 0) {

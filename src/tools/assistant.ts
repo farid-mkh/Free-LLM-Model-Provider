@@ -17,7 +17,7 @@ function chooseModel(models: FreeLanguageModelProvider, priority: readonly strin
   const model = orderFallbackModels(models.usable(), priority)[0];
   // A local first choice means the code should stay on this machine.
   if (priority[0]?.startsWith('ollama:') && model?.provider !== 'ollama') {
-    void vscode.window.showWarningMessage('Free LLM: your first model is local, but Ollama has no model available. Start Ollama and refresh, or change the model priority.');
+    void vscode.window.showWarningMessage('Free LLM: your chosen model is local, but Ollama has no model available. Start Ollama and refresh, or choose another model.');
     return undefined;
   }
   if (!model) {

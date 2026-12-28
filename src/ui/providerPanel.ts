@@ -9,7 +9,7 @@ import type { TimeoutPreferences } from '../services/timeoutPreferences';
 import { providerKeyLinks } from './providerKeyLinks';
 import { ProviderError } from '../types';
 
-type PanelMessage = { type: 'ready' | 'refresh' | 'diagnostics' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'copilot' | 'noTraining'; enabled: boolean } | { type: 'enable'; provider: ProviderId; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' | 'diagnostics' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'toolModel'; modelId: string } | { type: 'copilot' | 'noTraining'; enabled: boolean } | { type: 'enable'; provider: ProviderId; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 export class ProviderPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -76,21 +76,18 @@ export class ProviderPanel implements vscode.Disposable {
     if (message.type === 'autocomplete') {
       if (typeof message.enabled !== 'boolean' || typeof message.modelId !== 'string') return;
       const valid = this.models.list().some(model => model.id === message.modelId);
-      const config = vscode.workspace.getConfiguration('freeLlm');
       // Persist the user's toggle even before a model is available. Inference still requires a verified model.
       await this.autocomplete.setEnabled(message.enabled);
       if (valid || !message.modelId) await this.autocomplete.setModel(message.modelId);
-      if (valid) {
-        const ordered = [message.modelId, ...this.models.list().map(model => model.id).filter(id => id !== message.modelId)];
-        const priority = config.get<string[]>('modelPriority', []);
-        ordered.splice(1, ordered.length - 1, ...ordered.slice(1).sort((a, b) => {
-          const left = priority.indexOf(a), right = priority.indexOf(b);
-          return (left < 0 ? Infinity : left) - (right < 0 ? Infinity : right);
-        }));
-        await config.update('modelPriority', ordered, vscode.ConfigurationTarget.Global);
-      }
       await this.publish();
       await this.panel?.webview.postMessage({ type: 'notice', text: 'Autocomplete choice saved.' });
+      return;
+    }
+    if (message.type === 'toolModel') {
+      if (typeof message.modelId !== 'string' || (message.modelId && !this.models.list().some(model => model.id === message.modelId))) return;
+      await this.autocomplete.setToolModel(message.modelId);
+      await this.publish();
+      await this.panel?.webview.postMessage({ type: 'notice', text: 'Tools model saved.' });
       return;
     }
     if (message.type === 'priority') {
@@ -101,7 +98,6 @@ export class ProviderPanel implements vscode.Disposable {
       const order = [...requested, ...available.filter(id => !requested.includes(id))];
       const config = vscode.workspace.getConfiguration('freeLlm');
       await config.update('modelPriority', order, vscode.ConfigurationTarget.Global);
-      if (order[0] && this.autocomplete.model() !== order[0]) await this.autocomplete.setModel(order[0]);
       await this.publish();
       return;
     }
@@ -203,7 +199,7 @@ export class ProviderPanel implements vscode.Disposable {
     const priority = config.get<string[]>('modelPriority', []);
     const rank = new Map(priority.map((id, index) => [id, index]));
     const sorted = listed.map((model, index) => ({ model, index })).sort((a, b) => (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) || a.index - b.index).map(item => ({ id: item.model.id, name: item.model.name, provider: item.model.provider, skipped: noTraining && !this.registry.adapters.find(adapter => adapter.id === item.model.provider)?.noTraining }));
-    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, noTraining, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: this.autocomplete.enabled(), autocompleteModel: chosen, autocompleteModelAvailable: available, autocompleteModels: sorted, timeoutMs: this.timeout.value() });
+    await this.panel.webview.postMessage({ type: 'state', providers, total: listed.length, noTraining, fallbackEnabled: config.get<boolean>('automaticFallback', true), showInCopilot: config.get<boolean>('showInCopilot', true), autocompleteEnabled: this.autocomplete.enabled(), autocompleteModel: chosen, autocompleteModelAvailable: available, autocompleteModels: sorted, toolModel: this.autocomplete.toolModel?.() ?? '', timeoutMs: this.timeout.value() });
   }
 
   updateState() { return this.publish(); }
@@ -271,12 +267,14 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     .status-list small { color: var(--vscode-descriptionForeground); } .switch { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
     footer { margin-top: 20px; font-size: .85rem; color: var(--vscode-descriptionForeground); }
   </style></head><body><main>
-    <header class="hero"><h1>Free LLM Providers <small class="muted">v${escapeHtml(version)}</small></h1><p class="muted">Connect a provider or local Ollama, choose your first model, and control where free models appear.</p></header>
+    <header class="hero"><h1>Free LLM Providers <small class="muted">v${escapeHtml(version)}</small></h1><p class="muted">Connect a provider or local Ollama, choose your models, and control where free models appear.</p></header>
     <div class="toolbar"><strong id="summary" aria-live="polite">Checking providers…</strong><button id="refresh" type="button">Refresh models</button></div>
     <section id="autocomplete-controls" class="card">
       <div class="section-heading"><h2><span class="section-number">01</span> Use free models</h2><p class="muted">Your main controls</p></div>
-      <div class="control-grid"><div class="stack"><label for="autocomplete-model">First autocomplete model</label>
-      <select id="autocomplete-model"><option value="">Choose a verified free model</option></select><span id="autocomplete-status" class="muted" role="status"></span></div>
+      <div class="control-grid"><div class="stack"><label for="autocomplete-model">Autocomplete model</label>
+      <select id="autocomplete-model"><option value="">Choose a verified free model</option></select><span id="autocomplete-status" class="muted" role="status"></span>
+      <label for="tool-model">Model for commit, review, explain and fix</label>
+      <select id="tool-model"><option value="">Use Model priority</option></select><span id="tool-status" class="muted" role="status"></span></div>
       <div class="choice-list"><label class="switch"><input id="autocomplete-enabled" type="checkbox" /> Enable ghost-text suggestions</label>
       <span class="muted">Autocomplete always tries another free model if a request fails before a suggestion appears.</span>
       <label class="switch"><input id="show-copilot" type="checkbox" /> Show models in Copilot Chat and Agent</label>
@@ -304,7 +302,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <details><summary>Advanced · Request timeout</summary><div class="stack"><label for="request-timeout">Maximum time for provider requests in milliseconds.</label><div class="row"><input id="request-timeout" type="number" min="1000" max="300000" step="1000" value="60000" /><button id="save-timeout" type="button">Save timeout</button></div></div></details>
     </section>
     <section id="panel-order" role="tabpanel" aria-labelledby="tab-order" class="card" hidden>
-      <h2>Model priority</h2><p class="muted">Drag to reorder, or use the arrow buttons. The top model is used first for autocomplete; the rest are fallback choices.</p>
+      <h2>Model priority</h2><p class="muted">Drag to reorder, or use the arrow buttons. This is the fallback order when a request fails. It also picks the tools model when none is chosen.</p>
       <ol id="priority-list" class="priority-list"></ol>
     </section>
     <footer>Keys are stored in VS Code SecretStorage. Remote models must be priced as free; Gemini relies on your free-tier confirmation. Ollama models run locally without a provider fee. Open Chat → Manage Language Models to control picker visibility.</footer>
@@ -356,6 +354,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     providerSelect.addEventListener('change', () => { keyInput.value = ''; byId('key-feedback').textContent = ''; showProvider(); });
     function updateAutocomplete() { vscode.postMessage({ type: 'autocomplete', enabled: autocompleteEnabled.checked, modelId: firstModel.value }); }
     firstModel.addEventListener('change', updateAutocomplete);
+    byId('tool-model').addEventListener('change', () => vscode.postMessage({ type: 'toolModel', modelId: byId('tool-model').value }));
     autocompleteEnabled.addEventListener('change', updateAutocomplete);
     fallback.addEventListener('change', () => vscode.postMessage({ type: 'fallback', enabled: fallback.checked }));
     byId('no-training').addEventListener('change', () => vscode.postMessage({ type: 'noTraining', enabled: byId('no-training').checked }));
@@ -364,8 +363,6 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       if (!state || order.length < 2) return;
       const lookup = new Map(state.autocompleteModels.map(model => [model.id, model]));
       state.autocompleteModels = order.map(id => lookup.get(id)).filter(Boolean);
-      state.autocompleteModel = order[0];
-      firstModel.value = order[0];
       renderPriority(state.autocompleteModels);
       notice.textContent = 'Saving model order…';
       vscode.postMessage({ type: 'priority', order });
@@ -426,7 +423,16 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
         const unavailable = document.createElement('option'); unavailable.value = message.autocompleteModel; unavailable.textContent = message.autocompleteModel + ' (temporarily unavailable)'; firstModel.append(unavailable);
       }
       firstModel.value = message.autocompleteModel; autocompleteEnabled.checked = message.autocompleteEnabled;
-      byId('autocomplete-status').textContent = message.autocompleteModels.some(model => model.id === message.autocompleteModel && model.skipped) ? 'No training mode skips this model. Choose another or turn the mode off.' : message.autocompleteModel && !message.autocompleteModelAvailable ? 'Selected model is unavailable right now. Autocomplete will resume when it is verified free again.' : (message.autocompleteEnabled && !message.autocompleteModel ? 'Enabled. Choose a verified free first model to receive suggestions.' : '');
+      byId('autocomplete-status').textContent = message.autocompleteModels.some(model => model.id === message.autocompleteModel && model.skipped) ? 'No training mode skips this model. Choose another or turn the mode off.' : message.autocompleteModel && !message.autocompleteModelAvailable ? 'Selected model is unavailable right now. Autocomplete will resume when it is verified free again.' : (message.autocompleteEnabled && !message.autocompleteModel ? 'Enabled. Choose an autocomplete model to receive suggestions.' : '');
+      const toolSelect = byId('tool-model'); toolSelect.replaceChildren();
+      const automatic = document.createElement('option'); automatic.value = ''; automatic.textContent = 'Use Model priority'; toolSelect.append(automatic);
+      for (const item of message.autocompleteModels) {
+        const option = document.createElement('option'); option.value = item.id; option.textContent = item.name + ' (' + item.provider + ')' + (item.skipped ? ' - skipped: may train' : ''); option.disabled = item.skipped; toolSelect.append(option);
+      }
+      const chosenTool = message.autocompleteModels.find(model => model.id === message.toolModel);
+      if (message.toolModel && !chosenTool) { const gone = document.createElement('option'); gone.value = message.toolModel; gone.textContent = message.toolModel + ' (temporarily unavailable)'; toolSelect.append(gone); }
+      toolSelect.value = message.toolModel;
+      byId('tool-status').textContent = !message.toolModel || (chosenTool && !chosenTool.skipped) ? '' : message.toolModel.startsWith('ollama:') ? 'This local model cannot be used right now, so the tools will not run.' : 'This model cannot be used right now. The tools follow Model priority instead.';
       fallback.checked = message.fallbackEnabled; showCopilot.checked = message.showInCopilot; byId('no-training').checked = message.noTraining;
       renderPriority(message.autocompleteModels);
       if (notice.textContent === 'Saving model order…') notice.textContent = 'Model order saved.';
