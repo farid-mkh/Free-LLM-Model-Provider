@@ -198,3 +198,13 @@ it('saves the autocomplete and tools models without touching the priority order'
   expect(values.modelPriority).toEqual(['b', 'a', 'c']);
   expect([values.autocompleteModel, values.toolModel]).toEqual(['c', 'a']);
 });
+
+it('saves the benchmark order when the button is clicked', async () => {
+  const listed = [{ ...models[0], id: 'openrouter:x', provider: 'openrouter', remoteId: 'unknown/x:free' }, { ...models[0], id: 'openrouter:g', provider: 'openrouter', remoteId: 'z-ai/glm-5.3:free' }] as Model[];
+  values.modelPriority = ['openrouter:x', 'openrouter:g'];
+  const panel = new ProviderPanel(new ProviderRegistry(), { get: async () => undefined } as any, { list: () => listed } as any, preferences as any, timeout as any);
+  panel.show();
+  receive?.({ type: 'benchmarkSort' });
+  await (panel as any).queue;
+  expect(values.modelPriority).toEqual(['openrouter:g', 'openrouter:x']);
+});

@@ -40,6 +40,12 @@ These run only when you start them. Choose their model under **Model for commit,
 
 Diffs skip lock files and files that commonly hold secrets, such as `.env` and key files. This check uses file names only, so secrets written inside other files are still sent. Large inputs are trimmed to fit the model.
 
+## Model order
+
+**Sort by benchmarks**, on the Model priority tab, reorders your models by published coding scores (checked December 2026) and replaces your saved order. The scores are mostly from [Vals AI Terminal-Bench 2.1](https://www.vals.ai/benchmarks/terminal-bench-2-1), with other or vendor-reported figures where that has none. They were not measured on your work, and new models count as unscored until the extension is updated.
+
+Local Ollama models stay first. Groq goes after providers that accept larger requests, and Kilo goes last. The order is used for fallback, including autocomplete fallback, and for the tools when no tools model is chosen. It does not change the model selected in Chat.
+
 ## No training mode
 
 Turn on **No training** in the provider panel to stop code going to providers that may train on it. It covers Chat, Agent mode, autocomplete, the tools, and fallback.

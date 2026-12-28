@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import { sortByBenchmarks } from '../services/benchmarkOrder';
+import { orderFallbackModels } from '../copilot/languageModelProvider';
 import { randomBytes } from 'node:crypto';
 import type { ProviderRegistry } from '../providers/providerRegistry';
 import type { CredentialManager } from '../services/credentialManager';
@@ -9,7 +11,7 @@ import type { TimeoutPreferences } from '../services/timeoutPreferences';
 import { providerKeyLinks } from './providerKeyLinks';
 import { ProviderError } from '../types';
 
-type PanelMessage = { type: 'ready' | 'refresh' | 'diagnostics' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'toolModel'; modelId: string } | { type: 'copilot' | 'noTraining'; enabled: boolean } | { type: 'enable'; provider: ProviderId; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
+type PanelMessage = { type: 'ready' | 'refresh' | 'diagnostics' } | { type: 'openKeyPage'; provider: ProviderId } | { type: 'timeout'; value: number } | { type: 'benchmarkSort' } | { type: 'fallback'; enabled: boolean } | { type: 'autocomplete'; enabled: boolean; modelId: string } | { type: 'priority'; order: string[] } | { type: 'toolModel'; modelId: string } | { type: 'copilot' | 'noTraining'; enabled: boolean } | { type: 'enable'; provider: ProviderId; enabled: boolean } | { type: 'save' | 'remove'; provider: ProviderId; key?: string };
 
 /** Providers whose key is saved only after the user confirms that requests will not be billed. */
 const confirmations: Partial<Record<ProviderId, { title: string; confirm: string; detail: string }>> = {
@@ -94,6 +96,17 @@ export class ProviderPanel implements vscode.Disposable {
       await this.autocomplete.setToolModel(message.modelId);
       await this.publish();
       await this.panel?.webview.postMessage({ type: 'notice', text: 'Tools model saved.' });
+      return;
+    }
+    if (message.type === 'benchmarkSort') {
+      const config = vscode.workspace.getConfiguration('freeLlm');
+      const listed = this.models.list();
+      if (!listed.length) { await this.panel?.webview.postMessage({ type: 'notice', text: 'No verified models are available to sort. Refresh models and try again.' }); return; }
+      // Sort from the order on screen, so models in the same tier stay where the user put them.
+      const order = sortByBenchmarks(orderFallbackModels(listed, config.get<string[]>('modelPriority', []))).map(model => model.id);
+      await config.update('modelPriority', order, vscode.ConfigurationTarget.Global);
+      await this.publish();
+      await this.panel?.webview.postMessage({ type: 'notice', text: 'Sorted by published benchmarks. You can still move models.' });
       return;
     }
     if (message.type === 'priority') {
@@ -310,6 +323,8 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     </section>
     <section id="panel-order" role="tabpanel" aria-labelledby="tab-order" class="card" hidden>
       <h2>Model priority</h2><p class="muted">Drag to reorder, or use the arrow buttons. This is the fallback order when a request fails. It also picks the tools model when none is chosen.</p>
+      <p><button type="button" id="benchmark-sort" class="secondary">Sort by benchmarks</button></p>
+      <p class="muted">Replaces your order, using published coding scores rather than tests of your own work. Local models stay first, Groq goes after providers that accept larger requests, and Kilo goes last. Models without a score go to the end of their group.</p>
       <ol id="priority-list" class="priority-list"></ol>
     </section>
     <footer>Keys are stored in VS Code SecretStorage. Remote models must be priced as free; Gemini and Groq rely on your free-tier confirmation. Ollama models run locally without a provider fee. Open Chat → Manage Language Models to control picker visibility.</footer>
@@ -319,6 +334,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
     const providerSelect = byId('provider'), keyInput = byId('key'), notice = byId('notice');
     const firstModel = byId('autocomplete-model'), autocompleteEnabled = byId('autocomplete-enabled');
     const fallback = byId('fallback'), showCopilot = byId('show-copilot'), priorityList = byId('priority-list');
+    byId('benchmark-sort').addEventListener('click', () => vscode.postMessage({ type: 'benchmarkSort' }));
     let state = null;
     function setTab(name) {
       for (const id of ['keys', 'order']) {
