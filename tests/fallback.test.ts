@@ -44,9 +44,9 @@ describe('automatic free fallback', () => {
     await expect(s.run()).rejects.toMatchObject({ kind: 'rate_limit' });
     expect(s.secondStream).not.toHaveBeenCalled();
   });
-  it('does not switch after text has streamed', async () => {
+  it('does not switch after autocomplete text has streamed', async () => {
     const s = setup(true, async emit => { emit({ text: 'partial' }); throw new ProviderError('rate_limit', 'quota'); });
-    await expect(s.run()).rejects.toMatchObject({ kind: 'rate_limit' });
+    await expect(s.run(true)).rejects.toMatchObject({ kind: 'rate_limit' });
     expect(s.secondStream).not.toHaveBeenCalled();
   });
   it('does not use a model that fails live free verification', async () => {

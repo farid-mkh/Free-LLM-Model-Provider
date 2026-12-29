@@ -20,7 +20,7 @@ describe('provider setup panel', () => {
     expect(html).toContain('Install Ollama ↗');
     expect(html).toContain('02 Connect providers');
     expect(html).toContain('03 Model priority');
-    expect(html).toContain('Maximum time for provider requests in milliseconds.');
+    expect(html).toContain('How long to wait when a provider sends nothing, in milliseconds.');
     expect(html).toContain('id="tab-keys"');
     expect(html).toContain('id="tab-order"');
     expect(html.match(/<input id="key" type="password"/g)).toHaveLength(1);

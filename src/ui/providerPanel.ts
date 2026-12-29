@@ -319,7 +319,7 @@ export function renderPanel(registry: ProviderRegistry, cspSource: string, versi
       <button id="save-key" type="button">Check and save key</button><button id="remove-key" class="secondary" type="button">Remove key</button></div>
       <div id="key-feedback" role="status" aria-live="polite"></div>
       <div id="selected-models" class="selected-models" aria-live="polite"></div></div>
-      <details><summary>Advanced · Request timeout</summary><div class="stack"><label for="request-timeout">Maximum time for provider requests in milliseconds.</label><div class="row"><input id="request-timeout" type="number" min="1000" max="300000" step="1000" value="60000" /><button id="save-timeout" type="button">Save timeout</button></div></div></details>
+      <details><summary>Advanced · Request timeout</summary><div class="stack"><label for="request-timeout">How long to wait when a provider sends nothing, in milliseconds.</label><div class="row"><input id="request-timeout" type="number" min="1000" max="300000" step="1000" value="60000" /><button id="save-timeout" type="button">Save timeout</button></div></div></details>
     </section>
     <section id="panel-order" role="tabpanel" aria-labelledby="tab-order" class="card" hidden>
       <h2>Model priority</h2><p class="muted">Drag to reorder, or use the arrow buttons. This is the fallback order when a request fails. It also picks the tools model when none is chosen.</p>

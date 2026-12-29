@@ -89,7 +89,7 @@ describe('streaming and errors', () => {
     parser.push('llo"}}]}\n\ndata: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call1","function":{"name":"run","arguments":"{\\"x\\":"}}]}}]}\n\n');
     parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1}"}}]}}]}\n\ndata: [DONE]\n\n');
     parser.finish();
-    expect(parts).toEqual([{ text: 'Hello' }, { call: { id: 'call1', name: 'run', input: { x: 1 } } }]);
+    expect(parts).toEqual([{ text: 'Hello' }, { progress: true }, { progress: true }, { call: { id: 'call1', name: 'run', input: { x: 1 } } }]);
   });
   it.each([[401, 'auth'], [429, 'rate_limit'], [503, 'provider']])('classifies HTTP %i', async (status, kind) => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status })));

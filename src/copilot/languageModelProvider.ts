@@ -4,6 +4,7 @@ import { ProviderError } from '../types';
 import type { ProviderAdapter } from '../providers/baseProvider';
 import type { ProviderRegistry } from '../providers/providerRegistry';
 import type { CredentialManager } from '../services/credentialManager';
+import { sortByBenchmarks } from '../services/benchmarkOrder';
 
 // Files that carry content the model would silently miss. Other data, such as cache markers, is internal and ignored.
 const unsupportedFile = /^(application\/(pdf|msword|zip|vnd\.(openxmlformats|ms-|oasis\.))|audio\/|video\/)/;
@@ -48,8 +49,10 @@ function timedSignal(token: vscode.CancellationToken, timeoutMs: number) {
   const controller = new AbortController();
   const subscription = token.onCancellationRequested(() => controller.abort());
   if (token.isCancellationRequested) controller.abort();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  return { signal: controller.signal, dispose: () => { clearTimeout(timeout); subscription.dispose(); } };
+  let timeout = setTimeout(() => controller.abort(), timeoutMs);
+  // Called whenever the provider sends data, so the limit applies to silence and not to a long answer.
+  const extend = () => { clearTimeout(timeout); timeout = setTimeout(() => controller.abort(), timeoutMs); };
+  return { signal: controller.signal, extend, dispose: () => { clearTimeout(timeout); subscription.dispose(); } };
 }
 export function orderFallbackModels(models: Model[], priority: readonly string[]): Model[] {
   const rank = new Map(priority.map((id, index) => [id, index]));
@@ -69,7 +72,19 @@ export interface TokenRecord {
 }
 export interface TokenTotal { model: Model; requests: number; input: number; output: number; estimated: boolean; bySource: Record<RequestSource, number>; last: TokenRecord }
 
+/** The picker entry that chooses a model for each request. Real model IDs start with their provider. */
+export const autoModelId = 'free-llm-auto';
+const continuePrompt = 'Your answer above was interrupted. Continue exactly where it stopped, without repeating any of it.';
 const discoveryTtlMs = 5 * 60_000;
+// Below this, a second provider is too small to be worth shrinking Auto's input limit for.
+const minAutoInput = 32_000;
+// The largest size that two providers accept, so a long chat still has somewhere to switch to.
+function autoInputLimit(models: Model[]): number {
+  const best = new Map<Model['provider'], number>();
+  for (const model of models) best.set(model.provider, Math.max(best.get(model.provider) ?? 0, model.maxInputTokens));
+  const [largest, second = 0] = [...best.values()].sort((a, b) => b - a);
+  return second >= minAutoInput ? second : largest;
+}
 // How long to skip a model that no provider will serve with data collection denied.
 const unservedMs = 10 * 60_000;
 const defaultCooldownMs = 60_000;
@@ -96,6 +111,9 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   private readonly tokens = new Map<string, TokenTotal>();
   private readonly tokenUse = new vscode.EventEmitter<TokenRecord>();
   readonly onDidUseTokens = this.tokenUse.event;
+  private readonly attemptFailure = new vscode.EventEmitter<string>();
+  /** One line for each model that failed a request, for the diagnostics log. */
+  readonly onDidFailAttempt = this.attemptFailure.event;
   /** Totals for each model that answered since VS Code started. */
   tokenTotals(): TokenTotal[] { return [...this.tokens.values()]; }
   private recordTokens(record: TokenRecord) {
@@ -153,16 +171,23 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     return model && this.allowed(model) ? this.toInformation(model) : undefined;
   }
   provideLanguageModelChatInformation(): vscode.LanguageModelChatInformation[] {
-    return this.showInCopilot() ? this.usable().map(m => this.toInformation(m)) : [];
+    const models = this.showInCopilot() ? this.usable() : [];
+    return models.length ? [this.autoInformation(models), ...models.map(m => this.toInformation(m))] : [];
+  }
+  private autoInformation(models: Model[]): vscode.LanguageModelChatInformation {
+    // Copilot sizes its requests from these limits, so only count models that can run an agent.
+    const tools = models.filter(m => m.tools), pool = tools.length ? tools : models;
+    return { id: autoModelId, name: 'Free LLM Auto', family: autoModelId, version: '1', maxInputTokens: autoInputLimit(pool), maxOutputTokens: Math.max(...pool.map(m => m.maxOutputTokens)), capabilities: { toolCalling: tools.length > 0 }, detail: 'Picks a free model and switches when one fails', tooltip: 'Uses your Model priority order, then benchmark order. Requests are sent to whichever provider answers.' };
   }
   private toInformation(m: Model): vscode.LanguageModelChatInformation {
     return { id: m.id, name: m.name, family: m.remoteId, version: '1', maxInputTokens: m.maxInputTokens, maxOutputTokens: m.maxOutputTokens, capabilities: { toolCalling: m.tools }, detail: m.detail, tooltip: `${m.detail}. Requests are sent to ${this.registry.get(m.provider).label}.` };
   }
   async provideLanguageModelChatResponse(info: vscode.LanguageModelChatInformation, messages: readonly vscode.LanguageModelChatRequestMessage[], options: vscode.ProvideLanguageModelChatResponseOptions, progress: vscode.Progress<vscode.LanguageModelResponsePart>, token: vscode.CancellationToken, tool?: ToolRequest): Promise<void> {
     if (!tool && !this.showInCopilot() && options.modelOptions?.freeLlmAutocomplete !== true) throw new ProviderError('provider', 'Models are disabled in Copilot Chat. Enable them in Free LLM Providers.');
-    const model = this.models.get(info.id);
-    if (!model) throw new ProviderError('provider', 'Model is unavailable. Refresh Models to verify it again.');
-    if (!this.allowed(model)) throw new ProviderError('provider', 'This provider is skipped because "No training" mode is on. Choose another model or turn the mode off.');
+    const auto = info.id === autoModelId;
+    const model = auto ? undefined : this.models.get(info.id);
+    if (!auto && !model) throw new ProviderError('provider', 'Model is unavailable. Refresh Models to verify it again.');
+    if (model && !this.allowed(model)) throw new ProviderError('provider', 'This provider is skipped because "No training" mode is on. Choose another model or turn the mode off.');
     const tools = (options.tools ?? []).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema ?? { type: 'object', properties: {} } } }));
     const choice = options.toolMode === vscode.LanguageModelChatToolMode.Required ? 'required' : undefined;
     const input = convertMessages(messages, typeof options.modelOptions?.systemPrompt === 'string' ? options.modelOptions.systemPrompt : undefined);
@@ -174,32 +199,37 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     const toolResults = results.length ? approximateTokens(JSON.stringify(results)) : 0;
     const breakdown = { toolDefinitions, toolResults, messages: Math.max(0, estimatedInput - toolDefinitions - toolResults) };
     const needsTools = tools.length > 0 || input.some(message => message.role === 'tool' || !!message.tool_calls?.length);
-    const allowFallback = options.modelOptions?.freeLlmAutocomplete === true || this.fallbackEnabled();
-    const all = [model, ...(allowFallback ? orderFallbackModels(this.usable().filter(other => other.id !== model.id && (model.provider !== 'ollama' || other.provider === 'ollama') && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
-    // Skip rate-limited models until their cooldown ends. If all are cooling, try the selected one.
-    const ready = all.filter(candidate => (this.cooling.get(candidate.id) ?? 0) <= Date.now() && (candidate.id === model.id || (this.unserved.get(candidate.id) ?? 0) <= Date.now()));
-    const candidates = !allowFallback || !ready.length ? [model] : ready;
+    const allowFallback = auto || options.modelOptions?.freeLlmAutocomplete === true || this.fallbackEnabled();
+    const fits = (other: Model) => (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput;
+    const others = () => this.usable().filter(other => other.id !== model?.id && (model?.provider !== 'ollama' || other.provider === 'ollama') && fits(other));
+    const all = !model ? orderFallbackModels(sortByBenchmarks(others()), this.modelPriority())
+      : [model, ...(allowFallback ? orderFallbackModels(others(), this.modelPriority()) : [])];
+    // Skip rate-limited models until their cooldown ends. If all are cooling, try the selected or first one.
+    const ready = all.filter(candidate => (this.cooling.get(candidate.id) ?? 0) <= Date.now() && (candidate.id === model?.id || (this.unserved.get(candidate.id) ?? 0) <= Date.now()));
+    const candidates = !allowFallback || !ready.length ? all.slice(0, 1) : ready;
     let lastError: ProviderError | undefined, rateLimit: ProviderError | undefined;
     let timeouts = 0;
     // Carry a skipped model's cooldown into the error, so the user still learns when to retry.
-    const cooledUntil = this.cooling.get(model.id) ?? 0;
-    const skipped = !candidates.includes(model) && cooledUntil > Date.now();
+    const cooledUntil = model ? this.cooling.get(model.id) ?? 0 : 0;
+    const skipped = !!model && !candidates.includes(model) && cooledUntil > Date.now();
     if (skipped) rateLimit = new ProviderError('rate_limit', 'Provider quota or rate limit reached.', String(Math.ceil((cooledUntil - Date.now()) / 1000)));
+    // What is sent. It grows when another model has to finish a partial answer.
+    let request = input, requestTokens = estimatedInput, partial = '';
     for (const candidate of candidates) {
       if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');
       // A limit hit earlier in this request may cover this model too.
       if (candidates.length > 1 && (this.cooling.get(candidate.id) ?? 0) > Date.now()) continue;
-      const selected = candidate.id === model.id;
+      const selected = candidate.id === model?.id;
       const adapter = this.registry.get(candidate.provider);
       const key = await this.credentials.get(candidate.provider);
       if (adapter.requiresKey && !key) {
         if (selected) throw new ProviderError('auth', 'Configure the provider API key first.');
         continue;
       }
-      let emitted = false, answer = '';
+      let emitted = false, calledTool = false, answer = '';
       let reported: { input: number; output: number } | undefined;
       let answered: Model | undefined;
-      const count = () => { if (answered) this.recordTokens({ model: answered, source, input: reported?.input ?? estimatedInput, output: reported?.output ?? (answer ? approximateTokens(answer) : 0), estimated: !reported, breakdown }); };
+      const count = () => { if (answered) this.recordTokens({ model: answered, source, input: reported?.input ?? requestTokens, output: reported?.output ?? (answer ? approximateTokens(answer) : 0), estimated: !reported, breakdown }); };
       // A problem with the request itself, which the user should see instead of another model's answer.
       let unsuitable: ProviderError | undefined;
       const timed = timedSignal(token, this.timeoutMs());
@@ -208,7 +238,7 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         const verified = (await this.discover(adapter, key, timed.signal)).find(item => item.id === candidate.id && item.remoteId === candidate.remoteId);
         if (!verified) throw new ProviderError('provider', 'Model is no longer verified free or available. Refresh Models.');
         if (needsTools && !verified.tools) unsuitable = new ProviderError('protocol', 'This model does not support tools.');
-        else if (verified.maxInputTokens < estimatedInput) unsuitable = new ProviderError('protocol', 'Request exceeds this model’s input limit.');
+        else if (verified.maxInputTokens < requestTokens) unsuitable = new ProviderError('protocol', 'Request exceeds this model’s input limit.');
         if (unsuitable) {
           if (selected) throw unsuitable;
           continue;
@@ -218,17 +248,20 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         // Say which model is answering, once, and not for autocomplete.
         const announce = () => {
           if (selected || emitted || options.modelOptions?.freeLlmAutocomplete === true) return;
-          vscode.window.showInformationMessage(`Free LLM: ${rateLimit ? 'rate limit reached' : 'request failed'}; using ${verified.name} (${adapter.label}) for this request.`);
+          // Auto choosing its first model is not a switch.
+          if (auto && !rateLimit && !lastError) return;
+          vscode.window.showInformationMessage(`Free LLM: ${rateLimit ? 'rate limit reached' : 'request failed'}; ${partial ? `${verified.name} (${adapter.label}) is continuing the answer.` : `using ${verified.name} (${adapter.label}) for this request.`}`);
         };
         answered = verified;
-        await adapter.stream(verified, input, tools, choice, key, timed.signal, part => {
+        await adapter.stream(verified, request, tools, choice, key, timed.signal, part => {
+          timed.extend();
           if (part.truncated) tool?.onTruncated?.();
           if (part.usage) reported = part.usage;
           if (part.text) answer += part.text;
           if (part.call) answer += part.call.name + JSON.stringify(part.call.input);
           if (part.text || part.call) { announce(); if (!emitted) tool?.onModel?.(verified.name, adapter.label); }
           if (part.text) { emitted = true; progress.report(new vscode.LanguageModelTextPart(part.text)); }
-          if (part.call) { emitted = true; progress.report(new vscode.LanguageModelToolCallPart(part.call.id, part.call.name, part.call.input)); }
+          if (part.call) { emitted = calledTool = true; progress.report(new vscode.LanguageModelToolCallPart(part.call.id, part.call.name, part.call.input)); }
         }, maxOutputTokens);
         count();
         if (this.cooling.delete(candidate.id)) this.statusChange.fire();
@@ -248,8 +281,16 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         } else if (this.noTraining() && candidate.provider === 'openrouter' && failure.message.includes('HTTP 404')) {
           this.unserved.set(candidate.id, Date.now() + unservedMs);
         } else this.discovery.delete(candidate.provider);
+        this.attemptFailure.fire(`${source} attempt failed model=${candidate.id} kind=${failure.kind} output-started=${emitted} message=${failure.message}`);
+        // In Chat another model can finish partial text. A tool call that was already reported cannot be taken back.
+        const resumable = source === 'chat' && !calledTool;
         // A rejected key on the selected model needs the user's attention.
-        if (emitted || !allowFallback || failure.kind === 'cancelled' || (selected && failure.kind === 'auth')) throw failure;
+        if ((emitted && !resumable) || !allowFallback || failure.kind === 'cancelled' || (selected && failure.kind === 'auth')) throw failure;
+        if (emitted) {
+          partial += answer;
+          request = [...input, { role: 'assistant', content: partial }, { role: 'user', content: continuePrompt }];
+          requestTokens = approximateTokens(JSON.stringify(request)) + toolDefinitions;
+        }
         lastError = failure;
         if (failure.kind === 'rate_limit') rateLimit = failure;
         if (failure.kind === 'timeout' && ++timeouts >= maxTimeouts) break;
@@ -263,5 +304,5 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   async provideTokenCount(_model: vscode.LanguageModelChatInformation, text: string | vscode.LanguageModelChatRequestMessage): Promise<number> {
     return approximateTokens(typeof text === 'string' ? text : text.content.map(p => p instanceof vscode.LanguageModelTextPart ? p.value : p instanceof vscode.LanguageModelDataPart ? (isText(p.mimeType) ? textOf(p) : '') : JSON.stringify(p)).join(''));
   }
-  dispose() { this.change.dispose(); this.statusChange.dispose(); this.tokenUse.dispose(); }
+  dispose() { this.change.dispose(); this.statusChange.dispose(); this.tokenUse.dispose(); this.attemptFailure.dispose(); }
 }
