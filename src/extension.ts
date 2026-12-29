@@ -128,6 +128,9 @@ export async function activate(context: vscode.ExtensionContext) {
   );
   registerAssistant(context, provider, () => [autocompletePreferences.toolModel(), ...vscode.workspace.getConfiguration('freeLlm').get<string[]>('modelPriority', [])].filter(Boolean));
   registerStatusView(context, registry, provider);
+  context.subscriptions.push(provider.onDidUseTokens(({ model, source, input, output, estimated, breakdown }) => {
+    log(`tokens ${source} model=${model.id} in=${input} out=${output} ${estimated ? 'estimated' : 'reported'} (estimated input: tool-definitions=${breakdown.toolDefinitions} tool-results=${breakdown.toolResults} messages=${breakdown.messages})`);
+  }));
   void provider.refresh().then(status => {
     if (provider.list().length === 0) {
       const details = Object.entries(status).filter(([, value]) => value !== 'Off' && !/(verified free models|free-tier models)/.test(value)).map(([id, value]) => `${id}: ${value}`).join('; ');

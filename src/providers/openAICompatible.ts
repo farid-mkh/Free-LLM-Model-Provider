@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ProviderError, type ChatMessage, type Model } from '../types';
-export type StreamPart = { truncated?: boolean; text?: string; call?: { id: string; name: string; input: object; extra?: unknown } };
+export type StreamPart = { usage?: { input: number; output: number }; truncated?: boolean; text?: string; call?: { id: string; name: string; input: object; extra?: unknown } };
 export function freePrice(record: unknown): boolean {
   const p = record as Record<string, unknown> | null;
   if (!p || typeof p !== 'object') return false;
@@ -28,7 +28,7 @@ function transportError(error: unknown): ProviderError {
   return new ProviderError('provider', 'Provider connection failed.');
 }
 export class ChatSseParser {
-  private buffer = ''; private calls = new Map<number, { id: string; name: string; arguments: string; extra?: unknown }>(); private ended = false; private truncated = false;
+  private buffer = ''; private calls = new Map<number, { id: string; name: string; arguments: string; extra?: unknown }>(); private ended = false; private truncated = false; private usage: StreamPart['usage'];
   constructor(private readonly emit: (part: StreamPart) => void) {}
   push(chunk: string) {
     this.buffer = (this.buffer + chunk).replace(/\r\n/g, '\n');
@@ -41,6 +41,9 @@ export class ChatSseParser {
       let payload: any;
       try { payload = JSON.parse(data); } catch { throw new ProviderError('protocol', 'Malformed streaming response.'); }
       if (payload.error) throw new ProviderError('provider', 'Provider reported a streaming error.');
+      // Groq reports usage under x_groq. Earlier chunks may carry null.
+      const usage = payload.usage ?? payload.x_groq?.usage;
+      if (Number.isFinite(usage?.prompt_tokens) && Number.isFinite(usage?.completion_tokens)) this.usage = { input: usage.prompt_tokens, output: usage.completion_tokens };
       if (payload.choices?.[0]?.finish_reason === 'length') this.truncated = true;
       const delta = payload.choices?.[0]?.delta;
       if (typeof delta?.content === 'string' && delta.content) this.emit({ text: delta.content });
@@ -58,6 +61,7 @@ export class ChatSseParser {
   finish() {
     if (!this.ended) throw new ProviderError('protocol', 'Streaming response ended without completion marker.');
     if (this.truncated) this.emit({ truncated: true });
+    if (this.usage) this.emit({ usage: this.usage });
     for (const call of this.calls.values()) {
       if (!call.id && call.name) call.id = `call_${randomUUID()}`;
       if (!call.id || !call.name) throw new ProviderError('protocol', 'Incomplete tool call.');

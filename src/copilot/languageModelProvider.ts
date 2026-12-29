@@ -5,12 +5,21 @@ import type { ProviderAdapter } from '../providers/baseProvider';
 import type { ProviderRegistry } from '../providers/providerRegistry';
 import type { CredentialManager } from '../services/credentialManager';
 
-// Text carried by a part. Data that is neither text nor an image, such as cache markers, has nothing to send.
+// Files that carry content the model would silently miss. Other data, such as cache markers, is internal and ignored.
+const unsupportedFile = /^(application\/(pdf|msword|zip|vnd\.(openxmlformats|ms-|oasis\.))|audio\/|video\/)/;
+const isText = (mimeType: string) => /^(text\/|application\/json\b)/.test(mimeType);
+
+// Text carried by a part.
 function textOf(part: unknown): string {
   if (part instanceof vscode.LanguageModelTextPart) return part.value;
   if (!(part instanceof vscode.LanguageModelDataPart)) return '';
   if (part.mimeType.startsWith('image/')) throw new ProviderError('protocol', 'Images are not supported by these models. Remove the image or choose another model.');
-  return /^(text\/|application\/json\b)/.test(part.mimeType) ? Buffer.from(part.data).toString('utf8') : '';
+  if (unsupportedFile.test(part.mimeType)) throw new ProviderError('protocol', `These models accept only text, so the attached file (${part.mimeType}) cannot be sent. Remove it or paste its text.`);
+  return isText(part.mimeType) ? Buffer.from(part.data).toString('utf8') : '';
+}
+// A tool's file is replaced by a note, because an error would block every later request in the chat.
+function toolResultText(part: unknown): string {
+  return part instanceof vscode.LanguageModelDataPart && unsupportedFile.test(part.mimeType) ? `[File not sent (${part.mimeType}): only text is supported]` : textOf(part);
 }
 
 export function convertMessages(messages: readonly vscode.LanguageModelChatRequestMessage[], systemPrompt?: string): ChatMessage[] {
@@ -22,7 +31,7 @@ export function convertMessages(messages: readonly vscode.LanguageModelChatReque
     const results: ChatMessage[] = [];
     for (const part of message.content) {
       if (part instanceof vscode.LanguageModelToolCallPart) calls.push({ id: part.callId, type: 'function', function: { name: part.name, arguments: JSON.stringify(part.input) } });
-      else if (part instanceof vscode.LanguageModelToolResultPart) results.push({ role: 'tool', tool_call_id: part.callId, content: part.content.map(textOf).join('') });
+      else if (part instanceof vscode.LanguageModelToolResultPart) results.push({ role: 'tool', tool_call_id: part.callId, content: part.content.map(toolResultText).join('') });
       else content += textOf(part);
     }
     const own: ChatMessage[] = content || calls.length ? [{ role, content: content || null, ...(calls.length ? { tool_calls: calls } : {}) }] : [];
@@ -50,6 +59,16 @@ export function orderFallbackModels(models: Model[], priority: readonly string[]
 /** Set for this extension's own requests, which also work when models are hidden from Chat. */
 export interface ToolRequest { onModel?(name: string, providerLabel: string): void; onTruncated?(): void }
 
+export type RequestSource = 'chat' | 'autocomplete' | 'tool';
+export interface TokenRecord {
+  model: Model; source: RequestSource; input: number; output: number;
+  /** True when the provider did not report counts. */
+  estimated: boolean;
+  /** Estimated parts of the input, to show what makes requests large. */
+  breakdown: { toolDefinitions: number; toolResults: number; messages: number };
+}
+export interface TokenTotal { model: Model; requests: number; input: number; output: number; estimated: boolean; bySource: Record<RequestSource, number>; last: TokenRecord }
+
 const discoveryTtlMs = 5 * 60_000;
 // How long to skip a model that no provider will serve with data collection denied.
 const unservedMs = 10 * 60_000;
@@ -74,6 +93,17 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
   private readonly statusChange = new vscode.EventEmitter<void>();
   readonly onDidChangeStatus = this.statusChange.event;
   private lastStatuses: Record<string, string> = {};
+  private readonly tokens = new Map<string, TokenTotal>();
+  private readonly tokenUse = new vscode.EventEmitter<TokenRecord>();
+  readonly onDidUseTokens = this.tokenUse.event;
+  /** Totals for each model that answered since VS Code started. */
+  tokenTotals(): TokenTotal[] { return [...this.tokens.values()]; }
+  private recordTokens(record: TokenRecord) {
+    const total = this.tokens.get(record.model.id) ?? { model: record.model, requests: 0, input: 0, output: 0, estimated: false, bySource: { chat: 0, autocomplete: 0, tool: 0 }, last: record };
+    total.requests++; total.input += record.input; total.output += record.output; total.estimated ||= record.estimated; total.bySource[record.source]++; total.last = record;
+    this.tokens.set(record.model.id, total);
+    this.tokenUse.fire(record);
+  }
   statuses(): Readonly<Record<string, string>> { return this.lastStatuses; }
   cooldowns(): { model: Model; until: number }[] {
     return this.list().flatMap(model => { const until = this.cooling.get(model.id) ?? 0; return until > Date.now() ? [{ model, until }] : []; });
@@ -138,6 +168,11 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
     const input = convertMessages(messages, typeof options.modelOptions?.systemPrompt === 'string' ? options.modelOptions.systemPrompt : undefined);
     // Tool definitions are sent with every request and count against the model's input limit.
     const estimatedInput = approximateTokens(JSON.stringify(input)) + (tools.length ? approximateTokens(JSON.stringify(tools)) : 0);
+    const source: RequestSource = tool ? 'tool' : options.modelOptions?.freeLlmAutocomplete === true ? 'autocomplete' : 'chat';
+    const toolDefinitions = tools.length ? approximateTokens(JSON.stringify(tools)) : 0;
+    const results = input.filter(message => message.role === 'tool');
+    const toolResults = results.length ? approximateTokens(JSON.stringify(results)) : 0;
+    const breakdown = { toolDefinitions, toolResults, messages: Math.max(0, estimatedInput - toolDefinitions - toolResults) };
     const needsTools = tools.length > 0 || input.some(message => message.role === 'tool' || !!message.tool_calls?.length);
     const allowFallback = options.modelOptions?.freeLlmAutocomplete === true || this.fallbackEnabled();
     const all = [model, ...(allowFallback ? orderFallbackModels(this.usable().filter(other => other.id !== model.id && (model.provider !== 'ollama' || other.provider === 'ollama') && (!needsTools || other.tools) && other.maxInputTokens >= estimatedInput), this.modelPriority()) : [])];
@@ -161,7 +196,10 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
         if (selected) throw new ProviderError('auth', 'Configure the provider API key first.');
         continue;
       }
-      let emitted = false;
+      let emitted = false, answer = '';
+      let reported: { input: number; output: number } | undefined;
+      let answered: Model | undefined;
+      const count = () => { if (answered) this.recordTokens({ model: answered, source, input: reported?.input ?? estimatedInput, output: reported?.output ?? (answer ? approximateTokens(answer) : 0), estimated: !reported, breakdown }); };
       // A problem with the request itself, which the user should see instead of another model's answer.
       let unsuitable: ProviderError | undefined;
       const timed = timedSignal(token, this.timeoutMs());
@@ -182,15 +220,22 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
           if (selected || emitted || options.modelOptions?.freeLlmAutocomplete === true) return;
           vscode.window.showInformationMessage(`Free LLM: ${rateLimit ? 'rate limit reached' : 'request failed'}; using ${verified.name} (${adapter.label}) for this request.`);
         };
+        answered = verified;
         await adapter.stream(verified, input, tools, choice, key, timed.signal, part => {
           if (part.truncated) tool?.onTruncated?.();
+          if (part.usage) reported = part.usage;
+          if (part.text) answer += part.text;
+          if (part.call) answer += part.call.name + JSON.stringify(part.call.input);
           if (part.text || part.call) { announce(); if (!emitted) tool?.onModel?.(verified.name, adapter.label); }
           if (part.text) { emitted = true; progress.report(new vscode.LanguageModelTextPart(part.text)); }
           if (part.call) { emitted = true; progress.report(new vscode.LanguageModelToolCallPart(part.call.id, part.call.name, part.call.input)); }
         }, maxOutputTokens);
+        count();
         if (this.cooling.delete(candidate.id)) this.statusChange.fire();
         return;
       } catch (error) {
+        // A request that had started answering used tokens, even though it did not finish.
+        if (emitted) count();
         if (token.isCancellationRequested) throw new ProviderError('cancelled', 'Request cancelled.');
         if (unsuitable) throw unsuitable;
         const failure = timed.signal.aborted ? new ProviderError('timeout', 'Provider request timed out.') : error instanceof ProviderError ? error : new ProviderError('provider', 'Provider connection failed.');
@@ -211,12 +256,12 @@ export class FreeLanguageModelProvider implements vscode.LanguageModelChatProvid
       } finally { timed.dispose(); }
     }
     // A rate limit says when to retry, so report it ahead of a later failure.
-    const reported = rateLimit ?? lastError;
-    if (reported) throw new ProviderError(reported.kind, `No free fallback succeeded. ${reported.message}`, reported.retryAfter);
+    const cause = rateLimit ?? lastError;
+    if (cause) throw new ProviderError(cause.kind, `No free fallback succeeded. ${cause.message}`, cause.retryAfter);
     throw new ProviderError('provider', 'No compatible verified free model is available.');
   }
   async provideTokenCount(_model: vscode.LanguageModelChatInformation, text: string | vscode.LanguageModelChatRequestMessage): Promise<number> {
-    return approximateTokens(typeof text === 'string' ? text : text.content.map(p => p instanceof vscode.LanguageModelTextPart ? p.value : p instanceof vscode.LanguageModelDataPart ? (p.mimeType.startsWith('image/') ? '' : textOf(p)) : JSON.stringify(p)).join(''));
+    return approximateTokens(typeof text === 'string' ? text : text.content.map(p => p instanceof vscode.LanguageModelTextPart ? p.value : p instanceof vscode.LanguageModelDataPart ? (isText(p.mimeType) ? textOf(p) : '') : JSON.stringify(p)).join(''));
   }
-  dispose() { this.change.dispose(); this.statusChange.dispose(); }
+  dispose() { this.change.dispose(); this.statusChange.dispose(); this.tokenUse.dispose(); }
 }

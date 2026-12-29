@@ -192,3 +192,20 @@ it.each([
   await s.run('generateCommitMessage');
   expect(used).toEqual(expected);
 });
+
+it('counts tokens for the model that answered, apart by kind of request', async () => {
+  const { provider } = setup(true);
+  const used: string[] = [];
+  provider.onDidUseTokens(record => used.push(record.source));
+  const request = (modelOptions: object) => provider.provideLanguageModelChatResponse({ id: local.id } as any, [], { toolMode: 1, modelOptions } as any, { report: vi.fn() }, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as any);
+  await ask(provider, remote, 'system', 'prompt');
+  await expect(request({})).rejects.toThrow();
+  expect(provider.tokenTotals().map(total => [total.model.id, total.requests, total.bySource.tool, total.estimated])).toEqual([['openrouter:a', 1, 1, true]]);
+});
+
+it('uses the counts a provider reports', async () => {
+  const { provider, adapters } = setup();
+  adapters.openrouter.stream = vi.fn(async (...args: any[]) => { args[6]({ text: 'hi' }); args[6]({ usage: { input: 120, output: 7 } }); });
+  await ask(provider, remote, 'system', 'prompt');
+  expect(provider.tokenTotals().map(total => [total.input, total.output, total.estimated])).toEqual([[120, 7, false]]);
+});

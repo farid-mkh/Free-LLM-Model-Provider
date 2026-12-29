@@ -48,5 +48,5 @@ export class OllamaAdapter implements ProviderAdapter {
     return models;
   }
 
-  stream: ProviderAdapter['stream'] = (model, messages, tools, choice, _key, signal, emit, maxOutputTokens) => streamChat(`${origin}/v1/chat/completions`, model, messages, tools, choice, undefined, signal, emit, maxOutputTokens);
+  stream: ProviderAdapter['stream'] = (model, messages, tools, choice, _key, signal, emit, maxOutputTokens) => streamChat(`${origin}/v1/chat/completions`, model, messages, tools, choice, undefined, signal, emit, maxOutputTokens, { stream_options: { include_usage: true } });
 }
